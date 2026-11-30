@@ -19,7 +19,7 @@ export type Database = {
       clients: Table<Client, "name">;
       projects: Table<Project, "title">;
       project_staff: Table<{project_id: string; staff_id: string}, "project_id" | "staff_id">;
-      call_logs: Table<{id: string; client_id: number | null; project_id: string | null; caller_name: string; phone: string | null; email: string | null; called_at: string; summary: string; recorded_by: string | null; created_at: string; deleted_at: string | null; deleted_by: string | null}, "caller_name" | "summary">;
+      call_logs: Table<{id: string; client_id: number | null; project_id: string | null; caller_name: string; phone: string | null; email: string | null; called_at: string; summary: string; regarding: string | null; recorded_by: string | null; created_at: string; deleted_at: string | null; deleted_by: string | null}, "caller_name" | "summary">;
       call_updates: Table<{id: string; call_log_id: string; body: string; author_id: string | null; created_at: string; deleted_at: string | null; deleted_by: string | null}, "call_log_id" | "body">;
       preset_tasks: Table<PresetTask, "name">;
       preset_groups: Table<Times & Archive & {id: string; name: string; description: string | null; intake_fields: Json; revision: number}, "name">;

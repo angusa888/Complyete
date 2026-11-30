@@ -35,7 +35,7 @@ await db.exec(`
  grant select on public.clients to anon;
  create policy "anyone can read clients for now" on public.clients for select to anon using(true);
 `);
-for (const filename of ['001_schema.sql','002_security.sql','003_workflows.sql','004_reminders.sql','005_reminder_reopen_revision.sql','006_project_stages.sql']) {
+for (const filename of ['001_schema.sql','002_security.sql','003_workflows.sql','004_reminders.sql','005_reminder_reopen_revision.sql','006_project_stages.sql','007_call_regarding.sql']) {
   const sql = (await readFile(resolve(root, 'supabase/migrations', filename), 'utf8')).replace(/create extension if not exists pgcrypto;/i, '-- PGlite uses the built-in gen_random_uuid().');
   try { await db.exec(sql); console.log(`APPLIED ${filename}`); }
   catch (error) { console.error(`FAILED ${filename}: ${error.message}`); throw error; }
@@ -131,7 +131,8 @@ await role('authenticated', user, async () => {
   assert.equal((await one('select verified_version_id from document_requirements where id=$1',[requirement.id])).verified_version_id,null);
  });
  await check('call update deletion retains immutable tombstone and true actor', async () => {
-  const call = await one('insert into call_logs(caller_name,summary) values($1,$2) returning id',['Validation caller','Validation only']);
+  const call = await one('insert into call_logs(caller_name,summary,regarding) values($1,$2,$3) returning id,regarding',['Validation caller','Validation only','12 Main St']);
+  assert.equal(call.regarding,'12 Main St');
   const update = await one('insert into call_updates(call_log_id,body) values($1,$2) returning id',[call.id,'Follow-up']);
   await q('update call_updates set deleted_at=now() where id=$1',[update.id]);
   const deleted=await one('select * from call_updates where id=$1',[update.id]); assert.equal(deleted.body,'Follow-up'); assert.equal(deleted.deleted_by,staff.id);

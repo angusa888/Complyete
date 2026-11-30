@@ -352,6 +352,7 @@ export async function createCallAction(_previous: ActionState, form: FormData): 
     const phone = text(form, 'phone', 100);
     const email = optionalEmail(form);
     const summary = requiredText(form, 'summary', 5000);
+    const regarding = text(form, 'regarding', 500);
     const linkedClient = await validateCallLinks(supabase, clientId, projectId);
     const { error } = await supabase.from('call_logs').insert({
       caller_name: callerName,
@@ -361,6 +362,7 @@ export async function createCallAction(_previous: ActionState, form: FormData): 
       client_id: linkedClient,
       project_id: projectId,
       summary,
+      regarding,
       recorded_by: staff.id,
     });
     if (error) throw error;
