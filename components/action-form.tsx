@@ -1,6 +1,6 @@
 'use client';
 
-import { startTransition, useActionState, useEffect, useId, useRef, useState } from 'react';
+import { createContext, startTransition, useActionState, useContext, useEffect, useId, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,13 @@ import { cn } from '@/lib/utils';
 
 export type ActionState = { error?: string; success?: string; data?: unknown };
 export type Action = (state: ActionState, form: FormData) => Promise<ActionState>;
+
+// The CSRF token from proxy.ts, put into every form by the root layout.
+const CsrfContext = createContext('');
+
+export function CsrfProvider({ token, children }: { token: string; children: React.ReactNode }) {
+  return <CsrfContext.Provider value={token}>{children}</CsrfContext.Provider>;
+}
 
 // What the form currently holds, so we can tell whether anything changed.
 function snapshot(form: HTMLFormElement) {
@@ -29,6 +36,7 @@ export function ActionForm({ action, children, label = 'Save', confirm, requireC
   onSuccess?: () => void;
   onCancel?: () => void;
 }) {
+  const csrfToken = useContext(CsrfContext);
   const [state, formAction, pending] = useActionState(action, {});
   const form = useRef<HTMLFormElement>(null);
   const saved = useRef('');
@@ -73,6 +81,7 @@ export function ActionForm({ action, children, label = 'Save', confirm, requireC
         const data = new FormData(event.currentTarget);
         startTransition(() => formAction(data));
       }}>
+      <input type="hidden" name="csrf_token" value={csrfToken} />
       {hasFields && <div className="grid gap-4 sm:grid-cols-2">{children}</div>}
       {!hasFields && children}
       {state.error && <p className="text-sm text-destructive" role="alert">{state.error}</p>}
