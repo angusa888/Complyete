@@ -178,6 +178,15 @@ button:focus-visible, a:focus-visible, summary:focus-visible {
   box-shadow: 0 14px 42px #173f3b35;
 }
 
+.preview-output {
+  white-space: pre-wrap;
+  overflow-wrap:anywhere;
+}
+
+.mt-18 {
+  margin-top: 18px;
+}
+
 @media (max-width: 850px) {
   .topbar {
     padding-block: 10px;
