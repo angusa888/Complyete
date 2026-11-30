@@ -1,12 +1,13 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { Pencil } from 'lucide-react';
+import { Pencil, Plus } from 'lucide-react';
 import { getWorkspaceData } from '@/lib/features/workspace';
-import { archiveClientAction, restoreClientAction, updateClientAction } from '@/app/actions/records';
+import { archiveClientAction, createProjectAction, restoreClientAction, updateClientAction } from '@/app/actions/records';
 import { PageHeader } from '@/components/page-header';
 import { FormDialog } from '@/components/form-dialog';
 import { MoreMenu } from '@/components/more-menu';
 import { ClientFields } from '@/components/client-fields';
+import { ProjectFields } from '@/components/project-fields';
 import { Section } from '@/components/section';
 import { ErrorNotice } from '@/components/error-notice';
 import { Badge } from '@/components/ui/badge';
@@ -15,7 +16,7 @@ import { formatDate } from '@/lib/format';
 
 export default async function ClientPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const data = await getWorkspaceData({ sections: ['clients', 'projects', 'calls'] });
+  const data = await getWorkspaceData({ sections: ['clients', 'projects', 'calls', 'staff'] });
   if (data.error) return <ErrorNotice error={data.error} />;
   const client = data.clients.find((row) => String(row.id) === id);
   if (!client) notFound();
@@ -75,7 +76,19 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
         </Section>
 
         <div className="grid grid-cols-1 gap-6">
-          <Section title="Projects" count={projects.length}>
+          <Section
+            title="Projects"
+            count={projects.length}
+            actions={!client.archived_at && (
+              <FormDialog trigger={<Button variant="outline" size="sm"><Plus />New project</Button>} title="New project" action={createProjectAction} label="Create project">
+                <ProjectFields
+                  clients={[{ value: String(client.id), label: client.name }]}
+                  clientId={String(client.id)}
+                  staff={data.staff.filter((member) => member.is_active).map((member) => ({ value: member.id, label: member.display_name }))}
+                />
+              </FormDialog>
+            )}
+          >
             {projects.length ? (
               <ul className="divide-y">
                 {projects.map((project) => (
