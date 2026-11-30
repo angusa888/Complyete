@@ -5,12 +5,12 @@ import { useRouter } from 'next/navigation';
 import { Download as DownloadIcon, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { finalizeUpload, getDownloadUrl, initiateUpload } from '@/app/actions/documents';
+import { selectClass } from '@/components/action-form';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { getSupabaseBrowserClient } from '@/lib/supabase/browser';
 
-const selectClass = 'h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50';
 const categories = ['Proposal', 'Transmittal', 'Filings', 'Permits', 'Compliance docs', 'Other'];
 const dateTypes = ['hearing', 'filing', 'issuance', 'closure'];
 

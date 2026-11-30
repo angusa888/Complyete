@@ -3,11 +3,13 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
+import { selectClass } from '@/components/action-form';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { projectStages } from '@/lib/project-stages';
+import { cn } from '@/lib/utils';
 
 export type ProjectRow = {
   id: string;
@@ -69,7 +71,7 @@ export function ProjectsTable({ projects }: { projects: ProjectRow[] }) {
             value={stage}
             onChange={(event) => setStage(event.target.value)}
             aria-label="Stage"
-            className="h-9 rounded-md border border-input bg-transparent px-3 text-sm shadow-xs"
+            className={cn(selectClass, 'w-auto')}
           >
             <option value="">All stages</option>
             {projectStages.filter((name) => name !== 'Completed').map((name) => <option key={name}>{name}</option>)}
