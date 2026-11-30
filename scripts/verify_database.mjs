@@ -35,7 +35,7 @@ await db.exec(`
  grant select on public.clients to anon;
  create policy "anyone can read clients for now" on public.clients for select to anon using(true);
 `);
-for (const filename of ['001_schema.sql','002_security.sql','003_workflows.sql','004_reminders.sql','005_reminder_reopen_revision.sql']) {
+for (const filename of ['001_schema.sql','002_security.sql','003_workflows.sql','004_reminders.sql','005_reminder_reopen_revision.sql','006_project_stages.sql','007_call_regarding.sql']) {
   const sql = (await readFile(resolve(root, 'supabase/migrations', filename), 'utf8')).replace(/create extension if not exists pgcrypto;/i, '-- PGlite uses the built-in gen_random_uuid().');
   try { await db.exec(sql); console.log(`APPLIED ${filename}`); }
   catch (error) { console.error(`FAILED ${filename}: ${error.message}`); throw error; }
@@ -80,6 +80,13 @@ await role('authenticated', user, async () => {
   assert.equal((await one('select title from tasks where project_id=$1 order by position limit 1',[project.id])).title,'Research');
   await denied('update project_preset_applications set definition_snapshot=$1 where id=$2',[{},app],/permission denied/);
  });
+ await check('projects use ESE stages, start at Waiting and reject the old statuses', async () => {
+  assert.equal((await one('select status from projects where id=$1',[other.id])).status,'Waiting');
+  await q("update projects set status='Computations' where id=$1",[other.id]);
+  await denied("update projects set status='Active' where id=$1",[other.id],/check constraint/);
+  await denied("update projects set status='Archived' where id=$1",[other.id],/check constraint/);
+  assert.deepEqual((await q("select project_stage_from_label(x) s from unnest(array[' computations ','COMPLETED','Construction LO','Meeting']) x")).map(r=>r.s),['Computations','Completed','Construction LO',null]);
+ });
  await check('proposal gate and completion validation apply to direct API writes', async () => {
   await denied("update tasks set status='In progress' where project_id=$1 and requires_proposal",[project.id],/Accepted proposal/);
   await denied("update projects set status='Completed' where id=$1",[project.id],/Required intake|Required tasks/);
@@ -119,12 +126,13 @@ await role('authenticated', user, async () => {
  await check('signed evidence, typed zero/false intake, completed tasks and deadline allow completion', async () => assert.equal((await one('select status from projects where id=$1',[project.id])).status,'Completed'));
  await check('invalidating evidence reopens completed project and satisfied deadline', async () => {
   await q('select invalidate_document_version($1)',[version.id]);
-  assert.equal((await one('select status from projects where id=$1',[project.id])).status,'Active');
+  assert.equal((await one('select status from projects where id=$1',[project.id])).status,'Waiting');
   assert.equal((await one('select satisfied_at from deadlines where id=$1',[deadline.id])).satisfied_at,null);
   assert.equal((await one('select verified_version_id from document_requirements where id=$1',[requirement.id])).verified_version_id,null);
  });
  await check('call update deletion retains immutable tombstone and true actor', async () => {
-  const call = await one('insert into call_logs(caller_name,summary) values($1,$2) returning id',['Validation caller','Validation only']);
+  const call = await one('insert into call_logs(caller_name,summary,regarding) values($1,$2,$3) returning id,regarding',['Validation caller','Validation only','12 Main St']);
+  assert.equal(call.regarding,'12 Main St');
   const update = await one('insert into call_updates(call_log_id,body) values($1,$2) returning id',[call.id,'Follow-up']);
   await q('update call_updates set deleted_at=now() where id=$1',[update.id]);
   const deleted=await one('select * from call_updates where id=$1',[update.id]); assert.equal(deleted.body,'Follow-up'); assert.equal(deleted.deleted_by,staff.id);

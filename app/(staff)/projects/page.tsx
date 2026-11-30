@@ -1,5 +1,44 @@
-import {getWorkspaceData} from '@/lib/features/workspace';
-import {createProjectAction} from '@/app/actions/records';
-import {Heading,Card,Empty,ErrorNotice,ProjectLink} from '@/components/ui';
-import {ActionForm,Field} from '@/components/action-form';
-export default async function Projects({searchParams}:{searchParams:Promise<{q?:string}>}){const {q=''}=await searchParams;const d=await getWorkspaceData();const projects=d.projects.filter(p=>[p.title,p.project_number,p.property_address,p.details,...d.presetApplications.filter(a=>a.project_id===p.id).flatMap(a=>[JSON.stringify(a.intake_answers),JSON.stringify(a.definition_snapshot)])].some(x=>String(x||'').toLowerCase().includes(q.toLowerCase())));return <><Heading title="Projects" description="Track each project from intake through verified completion."/><ErrorNotice error={d.error}/><div className="split"><Card title="Project directory"><form className="toolbar"><input name="q" defaultValue={q} placeholder="Search projects and intake" aria-label="Search projects"/><button type="submit" className="button secondary">Search</button></form>{projects.length?<div className="table-wrap"><table className="table"><thead><tr><th>Project</th><th>Client</th><th>Status</th></tr></thead><tbody>{projects.map(p=><tr key={p.id}><td><ProjectLink id={p.id} title={p.title}/><div className="muted">{p.project_number} {p.property_address}</div></td><td>{d.clients.find(c=>c.id===p.client_id)?.name||'—'}</td><td><span className="badge">{p.status}</span>{p.historical_completed_unverified&&<div className="muted">Historical completion unverified</div>}</td></tr>)}</tbody></table></div>:<Empty>No projects found.</Empty>}</Card><Card title="New project"><ActionForm action={createProjectAction} label="Create project"><Field name="client_id" label="Client" required options={d.clients.filter(c=>!c.archived_at).map(c=>({value:String(c.id),label:c.name}))}/><Field name="title" label="Project title" required/><Field name="office_prefix" label="Office prefix"/><Field name="project_number" label="Project number"/><Field name="property_address" label="Property address" wide/><Field name="details" label="Details" type="textarea" wide/></ActionForm></Card></div></>}
+import { Plus } from 'lucide-react';
+import { getWorkspaceData } from '@/lib/features/workspace';
+import { createProjectAction } from '@/app/actions/records';
+import { PageHeader } from '@/components/page-header';
+import { FormDialog } from '@/components/form-dialog';
+import { ProjectFields } from '@/components/project-fields';
+import { ErrorNotice } from '@/components/error-notice';
+import { Button } from '@/components/ui/button';
+import { ProjectsTable } from './projects-table';
+
+export default async function ProjectsPage() {
+  const data = await getWorkspaceData({ sections: ['projects', 'clients', 'staff'] });
+  const clientNames = new Map(data.clients.map((client) => [client.id, client.name]));
+  const rows = data.projects.map((project) => ({
+    id: project.id,
+    number: [project.office_prefix, project.project_number].filter(Boolean).join(''),
+    title: project.title,
+    address: project.property_address,
+    clientId: project.client_id,
+    clientName: project.client_id ? clientNames.get(project.client_id) ?? null : null,
+    stage: project.status,
+    services: project.services,
+    archived: !!project.archived_at,
+  }));
+
+  return (
+    <>
+      <PageHeader
+        title="Projects"
+        description="Every job, from first call to filed plan."
+        actions={
+          <FormDialog trigger={<Button><Plus />New project</Button>} title="New project" action={createProjectAction} label="Create project">
+            <ProjectFields
+              clients={data.clients.filter((client) => !client.archived_at).map((client) => ({ value: String(client.id), label: client.name }))}
+              staff={data.staff.filter((member) => member.is_active).map((member) => ({ value: member.id, label: member.display_name }))}
+            />
+          </FormDialog>
+        }
+      />
+      <ErrorNotice error={data.error} />
+      <ProjectsTable projects={rows} />
+    </>
+  );
+}

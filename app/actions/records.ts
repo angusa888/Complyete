@@ -16,9 +16,12 @@ import {
   formText,
   uuidSchema,
 } from '@/lib/features/validation';
+import { projectStages } from '@/lib/project-stages';
+import { projectServices } from '@/lib/project-options';
 
 const clientIdSchema = z.string().regex(/^[1-9]\d*$/).transform(Number).refine(Number.isSafeInteger, 'Enter a valid client.');
-const projectStatusSchema = z.enum(['Active', 'On hold', 'Completed', 'Archived']);
+const projectStatusSchema = z.enum(projectStages);
+const projectServicesSchema = z.array(z.enum(projectServices));
 const taskCategorySchema = z.enum(['fieldwork', 'paperwork', 'other']);
 const taskStatusSchema = z.enum(['To do', 'In progress', 'Blocked', 'Awaiting paperwork', 'Completed']);
 
@@ -183,41 +186,57 @@ export async function createClientAction(_previous: ActionState, form: FormData)
 }
 
 export async function updateClientAction(_previous: ActionState, form: FormData): Promise<ActionState> {
+  let clientPath = '/clients';
   return runAction(async ({ supabase }) => {
     const id = clientIdSchema.parse(formText(form, 'id'));
+    clientPath = `/clients/${id}`;
     const { data, error } = await supabase.from('clients').update(clientValues(form)).eq('id', id).select('id').maybeSingle();
     if (error) throw error;
     if (!data) throw new UserInputError('Client not found.');
-  }, 'Client updated.', ['/clients', '/projects']);
+  }, 'Client updated.', () => ['/clients', clientPath, '/projects']);
 }
 
 export async function archiveClientAction(_previous: ActionState, form: FormData): Promise<ActionState> {
+  let clientPath = '/clients';
   return runAction(async ({ supabase, staff }) => {
     const id = clientIdSchema.parse(formText(form, 'id'));
+    clientPath = `/clients/${id}`;
     const { data, error } = await supabase.from('clients').update({ archived_at: new Date().toISOString(), archived_by: staff.id })
       .eq('id', id).is('archived_at', null).select('id').maybeSingle();
     if (error) throw error;
     if (!data) throw new UserInputError('Client not found or already archived.');
-  }, 'Client archived. Linked projects and calls are preserved.', ['/clients', '/projects', '/calls']);
+  }, 'Client archived. Linked projects and calls are preserved.', () => ['/clients', clientPath, '/projects', '/calls']);
 }
 
 export async function restoreClientAction(_previous: ActionState, form: FormData): Promise<ActionState> {
+  let clientPath = '/clients';
   return runAction(async ({ supabase }) => {
     const id = clientIdSchema.parse(formText(form, 'id'));
+    clientPath = `/clients/${id}`;
     const { data, error } = await supabase.from('clients').update({ archived_at: null, archived_by: null })
       .eq('id', id).not('archived_at', 'is', null).select('id').maybeSingle();
     if (error) throw error;
     if (!data) throw new UserInputError('Client not found or already active.');
-  }, 'Client restored.', ['/clients', '/projects', '/calls']);
+  }, 'Client restored.', () => ['/clients', clientPath, '/projects', '/calls']);
 }
 
 function projectValues(form: FormData) {
+  const projectNumber = text(form, 'project_number', 100);
+  const address = text(form, 'property_address', 1000);
   return {
-    title: requiredText(form, 'title'),
+    // Thadd knows jobs by number and address, so the name is optional.
+    title: text(form, 'title', 500) ?? address ?? projectNumber ?? 'Untitled project',
     office_prefix: text(form, 'office_prefix', 100),
-    project_number: text(form, 'project_number', 100),
-    property_address: text(form, 'property_address', 1000),
+    project_number: projectNumber,
+    property_address: address,
     details: text(form, 'details', 5000),
+    services: projectServicesSchema.parse(formStringList(form, 'services')),
+    timeframe: text(form, 'timeframe', 500),
+    first_contact_date: optionalDate(form, 'first_contact_date'),
+    proposal_sent_date: optionalDate(form, 'proposal_sent_date'),
+    proposal_accepted_date: optionalDate(form, 'proposal_accepted_date'),
+    filed_date: optionalDate(form, 'filed_date'),
+    notes: text(form, 'notes', 5000),
   };
 }
 
@@ -225,10 +244,12 @@ export async function createProjectAction(_previous: ActionState, form: FormData
   return runAction(async ({ supabase }) => {
     const values = projectValues(form);
     const clientId = clientIdSchema.parse(formText(form, 'client_id'));
+    const status = projectStatusSchema.parse(formText(form, 'status') || 'Waiting');
+    if (status === 'Completed') throw new UserInputError('A new project cannot start as Completed.');
     const staffIds = staffIdsFromForm(form);
     await validateClientExists(supabase, clientId, true);
     await validateActiveStaffIds(supabase, staffIds);
-    const { data, error } = await supabase.from('projects').insert({ ...values, client_id: clientId }).select('id').single();
+    const { data, error } = await supabase.from('projects').insert({ ...values, status, client_id: clientId }).select('id').single();
     if (error) throw error;
     await syncProjectStaff(supabase, data.id, staffIds);
   }, 'Project created.', ['/projects', '/clients']);
@@ -236,7 +257,7 @@ export async function createProjectAction(_previous: ActionState, form: FormData
 
 export async function updateProjectAction(_previous: ActionState, form: FormData): Promise<ActionState> {
   let projectPath = '/projects';
-  return runAction(async ({ supabase, staff }) => {
+  return runAction(async ({ supabase }) => {
     const id = uuidSchema.parse(formText(form, 'id'));
     projectPath = `/projects/${id}`;
     const values = projectValues(form);
@@ -250,18 +271,48 @@ export async function updateProjectAction(_previous: ActionState, form: FormData
       throw new UserInputError('Use the Complete project action so all required intake, tasks, signed documents, and deadlines are checked.');
     }
     const savedStatus = existing.status === 'Completed' ? 'Completed' : status;
-    const acceptedDate = optionalDate(form, 'proposal_accepted_date');
-    const { error } = await supabase.from('projects').update({
-      ...values,
-      status: savedStatus,
-      proposal_accepted_date: acceptedDate,
-      notes: text(form, 'notes', 5000),
-      archived_at: savedStatus === 'Archived' ? new Date().toISOString() : null,
-      archived_by: savedStatus === 'Archived' ? staff.id : null,
-    }).eq('id', id);
+    const { error } = await supabase.from('projects').update({ ...values, status: savedStatus }).eq('id', id);
     if (error) throw error;
     await syncProjectStaff(supabase, id, staffIds);
   }, 'Project updated.', () => ['/projects', projectPath, '/clients']);
+}
+
+export async function setProjectStageAction(_previous: ActionState, form: FormData): Promise<ActionState> {
+  let projectPath = '/projects';
+  return runAction(async ({ supabase }) => {
+    const id = uuidSchema.parse(formText(form, 'id'));
+    projectPath = `/projects/${id}`;
+    const status = projectStatusSchema.parse(formText(form, 'status'));
+    if (status === 'Completed') throw new UserInputError('Use Complete project, so the paperwork is checked first.');
+    const { data, error } = await supabase.from('projects').update({ status })
+      .eq('id', id).neq('status', 'Completed').select('id').maybeSingle();
+    if (error) throw error;
+    if (!data) throw new UserInputError('Project not found, or it is already completed.');
+  }, 'Stage updated.', () => ['/projects', projectPath, '/clients']);
+}
+
+export async function archiveProjectAction(_previous: ActionState, form: FormData): Promise<ActionState> {
+  let projectPath = '/projects';
+  return runAction(async ({ supabase, staff }) => {
+    const id = uuidSchema.parse(formText(form, 'id'));
+    projectPath = `/projects/${id}`;
+    const { data, error } = await supabase.from('projects').update({ archived_at: new Date().toISOString(), archived_by: staff.id })
+      .eq('id', id).is('archived_at', null).select('id').maybeSingle();
+    if (error) throw error;
+    if (!data) throw new UserInputError('Project not found or already archived.');
+  }, 'Project archived.', () => ['/projects', projectPath, '/clients']);
+}
+
+export async function restoreProjectAction(_previous: ActionState, form: FormData): Promise<ActionState> {
+  let projectPath = '/projects';
+  return runAction(async ({ supabase }) => {
+    const id = uuidSchema.parse(formText(form, 'id'));
+    projectPath = `/projects/${id}`;
+    const { data, error } = await supabase.from('projects').update({ archived_at: null, archived_by: null })
+      .eq('id', id).not('archived_at', 'is', null).select('id').maybeSingle();
+    if (error) throw error;
+    if (!data) throw new UserInputError('Project not found or already active.');
+  }, 'Project restored.', () => ['/projects', projectPath, '/clients']);
 }
 
 export async function completeProjectAction(_previous: ActionState, form: FormData): Promise<ActionState> {
@@ -301,6 +352,7 @@ export async function createCallAction(_previous: ActionState, form: FormData): 
     const phone = text(form, 'phone', 100);
     const email = optionalEmail(form);
     const summary = requiredText(form, 'summary', 5000);
+    const regarding = text(form, 'regarding', 500);
     const linkedClient = await validateCallLinks(supabase, clientId, projectId);
     const { error } = await supabase.from('call_logs').insert({
       caller_name: callerName,
@@ -310,6 +362,7 @@ export async function createCallAction(_previous: ActionState, form: FormData): 
       client_id: linkedClient,
       project_id: projectId,
       summary,
+      regarding,
       recorded_by: staff.id,
     });
     if (error) throw error;
