@@ -4,7 +4,7 @@ Use a local or controlled Cloudflare Worker deployment connected to the intended
 
 ## Sign in and overview
 
-1. Have an administrator create the staff Auth user and matching active `public.staff` row.
+1. Have an admin invite the staff member from the Team page. They choose a password from the link in the invite email.
 2. Sign in with the staff email and password. A valid Auth login without an active staff row is denied.
 3. The overview highlights work needing staff attention. Navigation is staff-only; there is no client portal or public intake.
 

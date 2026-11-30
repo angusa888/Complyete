@@ -48,16 +48,23 @@ docker compose --env-file .env.local up --build
    ```
 
    The migrations create the domain tables, staff-only RLS and Storage policies, workflow RPCs, reminder ledger, and private `project-documents` bucket. Do not use the local PGlite harness as proof that remote policies or a remote deployment work.
-3. In Supabase Auth, disable public signup, configure the canonical Site URL, and allow the production, temporary `workers.dev`, and local callback URLs. Include `/auth/confirm` for account recovery and email changes. Configure the Auth email templates to route token hashes through `/auth/confirm`.
-4. Create each staff login in Supabase Auth. Add its matching `public.staff` record with the Auth user UUID, display name, email, and `is_active = true`. There is no public registration or automatic staff-activation trigger. A signed-in Auth user without an active matching row cannot use the application. Staff can change their password and request an email change; the directory email remains administrator-managed.
+3. In Supabase Auth, disable public signup, configure the canonical Site URL, and allow the production, temporary `workers.dev`, and local callback URLs. Include `/auth/confirm` for account recovery and email changes. The invite email template is set in `supabase/config.toml` and links to `/set-password`.
+4. Admins invite everyone else from the Team page, which only admins see. The `invite-staff` Edge Function creates the Auth user and the active `public.staff` row, and Supabase Auth emails a link to `/set-password`, where they choose a password. Admins can also resend an invite, make someone an admin, and deactivate or reactivate people there. There is no public registration. A signed-in Auth user without an active matching row cannot use the application. Staff can change their password and request an email change; the directory email remains administrator-managed.
 5. Use only the `public.staff` accounts that should receive reminders. Reminder recipient choices are restricted to active staff with an email address.
 
-An administrator may insert a staff record in the Supabase SQL editor after creating its Auth user. Replace all sample values first; never publish real staff data:
+The first admin is the one person set up by hand: create their Auth user, then add their staff record in the Supabase SQL editor. Replace all sample values first; never publish real staff data:
 
 ```sql
-insert into public.staff (auth_user_id, display_name, email, is_active)
-values ('<AUTH_USER_UUID>', '<STAFF_DISPLAY_NAME>', '<STAFF_EMAIL>', true);
+insert into public.staff (auth_user_id, display_name, email, is_active, is_admin)
+values ('<AUTH_USER_UUID>', '<STAFF_DISPLAY_NAME>', '<STAFF_EMAIL>', true, true);
 ```
+
+### Invite and password emails
+
+Supabase Auth sends the invite and password reset emails. Locally, `supabase start` catches them in Mailpit at http://localhost:54324. In production, `supabase/config.toml` sends them through Resend's SMTP server from `noreply@ese-llc.com`, which needs:
+
+1. A Resend account with `ese-llc.com` added as a domain, and the DNS records Resend lists added to the domain in Cloudflare. They go on the `send` and `resend._domainkey` subdomains, so the office's existing email is not affected.
+2. A Resend API key with sending access, saved as the `RESEND_API_KEY` GitHub Actions secret. The deploy workflow passes it to `supabase config push`, which fails without it.
 
 ## Import the actual tracker
 
