@@ -1,6 +1,95 @@
-import {getWorkspaceData} from '@/lib/features/workspace';
-import {updateTaskAction} from '@/app/actions/records';
-import {Heading,Card,Empty,ErrorNotice,ProjectLink} from '@/components/ui';
-import {ActionForm,Field} from '@/components/action-form';
-const statuses=['To do','In progress','Blocked','Awaiting paperwork','Completed'];
-export default async function Tasks(){const d=await getWorkspaceData();const tasks=d.tasks.filter(t=>!t.archived_at);return <><Heading title="Tasks" description="Track fieldwork, paperwork and the work in between."/><ErrorNotice error={d.error}/><Card title="All tasks">{tasks.length?<div className="table-wrap"><table className="table"><thead><tr><th>Task</th><th>Project</th><th>Category</th><th>Due</th><th>Status</th></tr></thead><tbody>{tasks.map(t=><tr key={t.id}><td><details><summary>{t.parent_task_id?'↳ ':''}{t.title}</summary><ActionForm action={updateTaskAction}><input type="hidden" name="id" value={t.id}/><Field name="title" label="Title" defaultValue={t.title} required/><Field name="description" label="Description" defaultValue={t.description||''} type="textarea"/><Field name="due_date" label="Due date" defaultValue={t.due_date||''} type="date"/><Field name="status" label="Status" defaultValue={t.status} options={statuses.map(x=>({value:x,label:x}))}/><Field name="category" label="Category" defaultValue={t.category} options={['fieldwork','paperwork','other'].map(x=>({value:x,label:x}))}/></ActionForm></details></td><td><ProjectLink id={t.project_id} title={d.projects.find(p=>p.id===t.project_id)?.title||'View project'}/></td><td>{t.category}</td><td>{t.due_date||'—'}</td><td><span className={['Blocked','Awaiting paperwork'].includes(t.status)?'badge alert':'badge'}>{t.status}</span></td></tr>)}</tbody></table></div>:<Empty>No tasks yet. Add tasks from a project or apply a preset.</Empty>}</Card></>}
+import Link from 'next/link';
+import { getWorkspaceData } from '@/lib/features/workspace';
+import { PageHeader } from '@/components/page-header';
+import { Section } from '@/components/section';
+import { TaskRow } from '@/components/task-row';
+import { ErrorNotice } from '@/components/error-notice';
+import type { Tables } from '@/lib/database.types';
+import { addDays, officeToday } from '@/lib/format';
+import { cn } from '@/lib/utils';
+
+type Task = Tables<'tasks'>;
+
+function Chip({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
+  return (
+    <Link
+      href={href}
+      aria-current={active ? 'page' : undefined}
+      className={cn('rounded-full border px-3 py-1 text-sm', active ? 'border-primary bg-primary text-primary-foreground' : 'bg-background hover:bg-muted')}
+    >
+      {children}
+    </Link>
+  );
+}
+
+export default async function TasksPage({ searchParams }: { searchParams: Promise<{ who?: string; show?: string }> }) {
+  const { who = '', show = '' } = await searchParams;
+  const data = await getWorkspaceData({ sections: ['tasks', 'taskStaff', 'projects', 'staff'] });
+  const staff = data.staff.filter((member) => member.is_active).map((member) => ({ value: member.id, label: member.display_name }));
+  const projects = new Map(data.projects.filter((project) => !project.archived_at).map((project) => [project.id, project]));
+  const assignedTo = (taskId: string) => data.taskStaff.filter((link) => link.task_id === taskId).map((link) => link.staff_id);
+  const showDone = show === 'completed';
+  const tasks = data.tasks
+    .filter((task) => !task.archived_at && projects.has(task.project_id))
+    .filter((task) => (task.status === 'Completed') === showDone)
+    .filter((task) => !who || assignedTo(task.id).includes(who))
+    .sort((a, b) => (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999'));
+
+  const today = officeToday();
+  const weekEnd = addDays(today, 7);
+  const groups: [string, Task[]][] = showDone
+    ? [['Completed', tasks]]
+    : [
+        ['Overdue', tasks.filter((task) => task.due_date && task.due_date < today)],
+        ['Today', tasks.filter((task) => task.due_date === today)],
+        ['Next 7 days', tasks.filter((task) => task.due_date && task.due_date > today && task.due_date <= weekEnd)],
+        ['Later', tasks.filter((task) => task.due_date && task.due_date > weekEnd)],
+        ['No due date', tasks.filter((task) => !task.due_date)],
+      ];
+  const link = (next: { who?: string; show?: string }) => {
+    const query = new URLSearchParams(Object.entries({ who, show, ...next }).filter(([, value]) => value));
+    return query.size ? `/tasks?${query}` : '/tasks';
+  };
+
+  return (
+    <>
+      <PageHeader title="Tasks" description="Everything open across ESE’s projects, by due date. Add tasks from a project." />
+      <ErrorNotice error={data.error} />
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <Chip href={link({ who: '' })} active={!who}>Everyone</Chip>
+        {staff.map((member) => <Chip key={member.value} href={link({ who: member.value })} active={who === member.value}>{member.label}</Chip>)}
+        <span className="ml-auto text-sm">
+          <Link href={link({ show: showDone ? '' : 'completed' })} className="text-primary hover:underline">
+            {showDone ? 'Show open tasks' : 'Show completed'}
+          </Link>
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6">
+        {groups.filter(([, list]) => list.length).map(([title, list]) => (
+          <Section key={title} title={title} count={list.length}>
+            <ul className="divide-y">
+              {list.map((task) => {
+                const project = projects.get(task.project_id)!;
+                return (
+                  <TaskRow
+                    key={task.id}
+                    task={task}
+                    staff={staff}
+                    assigned={assignedTo(task.id)}
+                    project={{ id: project.id, title: [project.office_prefix, project.project_number].filter(Boolean).join('') || project.title }}
+                  />
+                );
+              })}
+            </ul>
+          </Section>
+        ))}
+        {!tasks.length && (
+          <p className="rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">
+            {showDone ? 'No completed tasks yet.' : 'Nothing open. New tasks come from projects and presets.'}
+          </p>
+        )}
+      </div>
+    </>
+  );
+}
