@@ -70,10 +70,10 @@ export function AppSidebar({ name }: { name: string }) {
           <span className="grid size-7 place-items-center rounded-md bg-primary text-[10px] font-bold text-primary-foreground">ESE</span>
           Complyete
         </Link>
-        <nav className="grid gap-0.5" aria-label="Main">
+        <nav className="grid grid-cols-1 gap-0.5" aria-label="Main">
           {mainLinks.map((link) => <NavLink key={link.href} {...link} />)}
         </nav>
-        <div className="mt-auto grid gap-0.5">
+        <div className="mt-auto grid grid-cols-1 gap-0.5">
           <p className="px-2 pb-1 text-xs font-medium text-muted-foreground">Settings</p>
           {settingsLinks.map((link) => <NavLink key={link.href} {...link} />)}
           <form action={logoutAction} className="mt-2 flex items-center gap-2 border-t px-2 pt-3">
