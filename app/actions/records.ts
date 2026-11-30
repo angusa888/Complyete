@@ -184,32 +184,38 @@ export async function createClientAction(_previous: ActionState, form: FormData)
 }
 
 export async function updateClientAction(_previous: ActionState, form: FormData): Promise<ActionState> {
+  let clientPath = '/clients';
   return runAction(async ({ supabase }) => {
     const id = clientIdSchema.parse(formText(form, 'id'));
+    clientPath = `/clients/${id}`;
     const { data, error } = await supabase.from('clients').update(clientValues(form)).eq('id', id).select('id').maybeSingle();
     if (error) throw error;
     if (!data) throw new UserInputError('Client not found.');
-  }, 'Client updated.', ['/clients', '/projects']);
+  }, 'Client updated.', () => ['/clients', clientPath, '/projects']);
 }
 
 export async function archiveClientAction(_previous: ActionState, form: FormData): Promise<ActionState> {
+  let clientPath = '/clients';
   return runAction(async ({ supabase, staff }) => {
     const id = clientIdSchema.parse(formText(form, 'id'));
+    clientPath = `/clients/${id}`;
     const { data, error } = await supabase.from('clients').update({ archived_at: new Date().toISOString(), archived_by: staff.id })
       .eq('id', id).is('archived_at', null).select('id').maybeSingle();
     if (error) throw error;
     if (!data) throw new UserInputError('Client not found or already archived.');
-  }, 'Client archived. Linked projects and calls are preserved.', ['/clients', '/projects', '/calls']);
+  }, 'Client archived. Linked projects and calls are preserved.', () => ['/clients', clientPath, '/projects', '/calls']);
 }
 
 export async function restoreClientAction(_previous: ActionState, form: FormData): Promise<ActionState> {
+  let clientPath = '/clients';
   return runAction(async ({ supabase }) => {
     const id = clientIdSchema.parse(formText(form, 'id'));
+    clientPath = `/clients/${id}`;
     const { data, error } = await supabase.from('clients').update({ archived_at: null, archived_by: null })
       .eq('id', id).not('archived_at', 'is', null).select('id').maybeSingle();
     if (error) throw error;
     if (!data) throw new UserInputError('Client not found or already active.');
-  }, 'Client restored.', ['/clients', '/projects', '/calls']);
+  }, 'Client restored.', () => ['/clients', clientPath, '/projects', '/calls']);
 }
 
 function projectValues(form: FormData) {

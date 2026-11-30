@@ -1,5 +1,51 @@
-import {getWorkspaceData} from '@/lib/features/workspace';
-import {createClientAction,updateClientAction,archiveClientAction,restoreClientAction} from '@/app/actions/records';
-import {Heading,Card,Empty,ErrorNotice,ProjectLink} from '@/components/ui';
-import {ActionForm,Field} from '@/components/action-form';
-export default async function Clients({searchParams}:{searchParams:Promise<{q?:string}>}){const {q=''}=await searchParams;const d=await getWorkspaceData();const clients=d.clients.filter(c=>[c.name,c.company,c.email,c.phone,c.office_client_number].some(x=>String(x||'').toLowerCase().includes(q.toLowerCase())));return <><Heading title="Clients" description="Your directory of contacts and organizations."/><ErrorNotice error={d.error}/><div className="split"><Card title="Client directory"><form className="toolbar"><input name="q" defaultValue={q} placeholder="Search clients" aria-label="Search clients"/><button type="submit" className="button secondary">Search</button></form>{clients.length?<div className="table-wrap"><table className="table"><thead><tr><th>Name</th><th>Contact</th><th>Status</th></tr></thead><tbody>{clients.map(c=><tr key={c.id}><td><details><summary>{c.name}</summary><div className="details"><strong>Linked projects</strong>{d.projects.filter(p=>p.client_id===c.id).length?<ul>{d.projects.filter(p=>p.client_id===c.id).map(p=><li key={p.id}><ProjectLink id={p.id} title={p.title}/> <span className="muted">{p.project_number}</span></li>)}</ul>:<p className="muted">No linked projects.</p>}</div><ActionForm action={updateClientAction}><input type="hidden" name="id" value={c.id}/><Field name="name" label="Name" defaultValue={c.name} required/><Field name="company" label="Company" defaultValue={c.company||''}/><Field name="phone" label="Phone" defaultValue={c.phone||''}/><Field name="cell_phone" label="Cell phone" defaultValue={c.cell_phone||''}/><Field name="email" label="Email" type="email" defaultValue={c.email||''}/><Field name="office_client_number" label="Client number" defaultValue={c.office_client_number||''}/><Field name="billing_address" label="Billing address" defaultValue={c.billing_address||''}/><Field name="referral_source" label="Referral source" defaultValue={c.referral_source||''}/><Field name="contact_notes" label="Contact notes" type="textarea" defaultValue={c.contact_notes||''}/></ActionForm><ActionForm action={c.archived_at?restoreClientAction:archiveClientAction} label={c.archived_at?'Restore':'Archive'} confirm="Change this client’s archive status?"><input type="hidden" name="id" value={c.id}/></ActionForm></details></td><td>{c.email||c.phone||'—'}</td><td><span className="badge">{c.archived_at?'Archived':'Active'}</span></td></tr>)}</tbody></table></div>:<Empty>No clients match your search.</Empty>}</Card><Card title="Add a client"><ActionForm action={createClientAction} label="Add client"><Field name="name" label="Name" required/><Field name="company" label="Company"/><Field name="email" label="Email" type="email"/><Field name="phone" label="Phone"/><Field name="cell_phone" label="Cell phone"/><Field name="office_client_number" label="Client number"/><Field name="billing_address" label="Billing address"/><Field name="referral_source" label="Referral source"/><Field name="contact_notes" label="Contact notes" type="textarea" wide/></ActionForm></Card></div></>}
+import { Plus } from 'lucide-react';
+import { getWorkspaceData } from '@/lib/features/workspace';
+import { createClientAction } from '@/app/actions/records';
+import { PageHeader } from '@/components/page-header';
+import { FormDialog } from '@/components/form-dialog';
+import { ClientFields } from '@/components/client-fields';
+import { ErrorNotice } from '@/components/error-notice';
+import { Button } from '@/components/ui/button';
+import { formatDate } from '@/lib/format';
+import { ClientsTable } from './clients-table';
+
+export default async function ClientsPage() {
+  const data = await getWorkspaceData({ sections: ['clients', 'projects', 'calls'] });
+  const rows = data.clients.map((client) => {
+    // Calls come newest first, so the first match is the latest.
+    const lastCall = data.calls.find((call) => call.client_id === client.id && !call.deleted_at);
+    return {
+      id: client.id,
+      name: client.name,
+      company: client.company,
+      phone: client.phone || client.cell_phone,
+      email: client.email,
+      clientNumber: client.office_client_number,
+      projects: data.projects.filter((project) => project.client_id === client.id && !project.archived_at).length,
+      lastCall: lastCall ? formatDate(lastCall.called_at) : null,
+      archived: !!client.archived_at,
+    };
+  });
+
+  return (
+    <>
+      <PageHeader
+        title="Clients"
+        description="Everyone ESE works for, people and companies."
+        actions={
+          <FormDialog
+            trigger={<Button><Plus />New client</Button>}
+            title="New client"
+            description="A person or a company. You can add projects after."
+            action={createClientAction}
+            label="Create client"
+          >
+            <ClientFields />
+          </FormDialog>
+        }
+      />
+      <ErrorNotice error={data.error} />
+      <ClientsTable clients={rows} />
+    </>
+  );
+}

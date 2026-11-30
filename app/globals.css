@@ -126,9 +126,6 @@
   html {
     @apply font-sans;
   }
-  table {
-    font-variant-numeric: tabular-nums;
-  }
   button:not(:disabled),
   [role="button"]:not(:disabled) {
     cursor: pointer;
