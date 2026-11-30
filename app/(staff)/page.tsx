@@ -11,10 +11,7 @@ export default async function Overview() {
   const openTasks = tasks.filter(task => task.status !== 'Completed' && !task.archived_at);
 
   return <>
-    <div className="overview-hero">
-      <Heading title="Good work starts here." description="Keep projects moving and paperwork on track."/>
-      <Link className="button secondary" href="/projects">Browse projects <span aria-hidden="true">↗</span></Link>
-    </div>
+    <Heading title="Home" description="Deadlines, tasks and calls that need attention."/>
     <ErrorNotice error={error}/>
     <div className="card-grid overview-metrics">
       <Card title="Open deadlines">
