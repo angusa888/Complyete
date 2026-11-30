@@ -16,7 +16,7 @@ export default async function Overview() {
       <Link className="button secondary" href="/projects">Browse projects <span aria-hidden="true">↗</span></Link>
     </div>
     <ErrorNotice error={error}/>
-    <div className="grid overview-metrics">
+    <div className="card-grid overview-metrics">
       <Card title="Open deadlines">
         <div className="metric">{open.length}</div>
         <span className="muted">Permit and final sign-off dates</span>

@@ -74,7 +74,7 @@ details[open] > .summary {
 }
 
 .metadata {
-  color: var(--muted);
+  color: var(--ink-muted);
   font-size: 12px;
   font-weight: 400;
 }
