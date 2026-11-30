@@ -18,7 +18,13 @@ The application is Next.js with Supabase Auth, PostgreSQL and private Storage. *
 1. Install Node.js 22 and npm. Copy `.env.example` to `.env.local` and fill in the Supabase URL, publishable key, and local application URL. Never put a service-role key in `.env.local` or browser-facing configuration.
 2. Install dependencies with `npm ci`.
 3. Apply the Supabase migrations and provision an Auth user plus its active `public.staff` row. See [setup](docs/setup.md).
-4. Run `npm run dev` and open `http://localhost:3000`.
+4. Run `npm run dev` and open `http://localhost:3000`
+
+## Start from Docker Container
+1. Install Docker onto your OS system.
+2. Copy `.env.example` to `.env.local` and fill in the Supabase URL, publishable key, and local application URL. Never put a service-role key in   `.env.local` or browser-facing configuration
+3. Apply the Supabase migrations and provision an Auth user plus its active `public.staff` row. See [setup](docs/setup.md).
+4. Run `docker compose --env-file .env.local up --build`
 
 ## Documentation
 

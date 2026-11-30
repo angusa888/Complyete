@@ -9,6 +9,7 @@ This guide keeps provider values as placeholders. The ESE Cloudflare account and
 - Access to the ESE Cloudflare account and the `admin.ese-llc.com` domain for Worker deployment.
 - A Resend account with a verified sender domain before demo or live delivery.
 - The approved project-tracker workbook available locally. Keep it outside Git.
+- OPTIONAL: Docker
 
 ## Local application configuration
 
@@ -31,6 +32,10 @@ npm ci
 npm run dev
 ```
 
+OR if running through a docker container:
+```powershell
+docker compose --env-file .env.local up --build
+```
 ## Supabase database and staff access
 
 1. Create/select the ESE Supabase project and copy its project reference, URL, and publishable key. No credentials are stored in this repository.
