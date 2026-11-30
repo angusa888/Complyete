@@ -1,0 +1,11 @@
+<!-- Sent by Supabase Auth when an admin invites someone from the Team page. -->
+<!-- The link opens a page that only sets the password when they submit it, so a mail scanner opening the link can't use it up. -->
+<div style="font-family: Arial, Helvetica, sans-serif; font-size: 15px; line-height: 1.5; color: #1f2937; max-width: 480px;">
+  <h2 style="font-size: 20px; margin: 0 0 16px;">Set up your Complyete account</h2>
+  <p style="margin: 0 0 16px;">You've been invited to Complyete, East-SouthEast's staff workspace. Choose a password to finish setting up your account.</p>
+  <p style="margin: 0 0 24px;">
+    <a href="{{ .SiteURL }}/set-password?token_hash={{ .TokenHash }}&type=invite" style="display: inline-block; background: #1d4ed8; color: #ffffff; text-decoration: none; padding: 10px 18px; border-radius: 6px; font-weight: bold;">Choose a password</a>
+  </p>
+  <p style="margin: 0 0 8px; color: #6b7280; font-size: 13px;">The link works once and expires after 24 hours. If it has expired, ask your administrator to send a new invite.</p>
+  <p style="margin: 0; color: #6b7280; font-size: 13px;">You'll sign in with {{ .Email }}.</p>
+</div>

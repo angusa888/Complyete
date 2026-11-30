@@ -37,10 +37,18 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
           PROJECT_REF: ${{ vars.SUPABASE_PROJECT_ID }}
+          # config.toml points Auth's email at Resend with this key, so invites reach anyone
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
         run: |
           npx supabase link --project-ref "$PROJECT_REF"
           npx supabase db push --remote --yes
           npx supabase config push --remote="$PROJECT_REF" --yes
+
+      - name: Edge Functions
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          PROJECT_REF: ${{ vars.SUPABASE_PROJECT_ID }}
+        run: npx supabase functions deploy invite-staff --project-ref "$PROJECT_REF" --use-api --yes
 
       - name: Build and deploy the Worker
         env:
