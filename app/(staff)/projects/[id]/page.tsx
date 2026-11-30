@@ -2,119 +2,166 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Pencil } from 'lucide-react';
 import { getWorkspaceData } from '@/lib/features/workspace';
-import { updateProjectAction, archiveProjectAction, restoreProjectAction, completeProjectAction, createTaskAction, updateTaskAction } from '@/app/actions/records';
-import { applyPresetAction, updateIntakeAction } from '@/app/actions/presets';
-import { saveDeadlineAction, verifyRequirementAction, reopenDeadlineAction, previewRemindersAction } from '@/app/actions/deadlines';
+import { archiveProjectAction, completeProjectAction, restoreProjectAction, updateProjectAction } from '@/app/actions/records';
 import { PageHeader } from '@/components/page-header';
 import { FormDialog } from '@/components/form-dialog';
 import { MoreMenu, type MenuItem } from '@/components/more-menu';
 import { ProjectFields } from '@/components/project-fields';
 import { Section } from '@/components/section';
 import { StageMenu } from '@/components/stage-menu';
-import { Card, Empty, ErrorNotice } from '@/components/ui';
+import { ErrorNotice } from '@/components/error-notice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { ActionForm, Field } from '@/components/action-form';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { formatDay } from '@/lib/format';
-import { DocumentUpload, Download } from '@/components/document-upload';
-import { IntakeAnswers, PresetSelection } from '@/components/preset-editor';
+import { DeadlinesTab } from './deadlines-tab';
+import { DocumentsTab } from './documents-tab';
+import { IntakeTab } from './intake-tab';
+import { TasksTab } from './tasks-tab';
 
-export default async function ProjectPage({ params }: { params: Promise<{ id: string }> }) {
+const tabNames = ['overview', 'tasks', 'documents', 'deadlines', 'intake'];
+// Underlined page tabs, rather than the kit's default pill switcher.
+const listClass = 'h-auto w-full justify-start gap-2 overflow-x-auto rounded-none border-b bg-transparent p-0';
+const triggerClass = 'flex-none rounded-none border-0 border-b-2 border-transparent px-2 pb-2.5 text-muted-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none';
+
+export default async function ProjectPage({ params, searchParams }: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ tab?: string }>;
+}) {
   const { id } = await params;
-  const d = await getWorkspaceData({ projectId: id });
-  if (d.error) return <ErrorNotice error={d.error} />;
-  const p = d.projects.find((x) => x.id === id);
-  if (!p) notFound();
-  const tasks = d.tasks.filter((x) => x.project_id === id && !x.archived_at);
-  const docs = d.documents.filter((x) => x.project_id === id);
-  const deadlines = d.deadlines.filter((x) => x.project_id === id && !x.archived_at);
-  const reqs = d.requirements.filter((x) => x.project_id === id);
-  const apps = d.presetApplications.filter((x) => x.project_id === id);
+  const { tab } = await searchParams;
+  const data = await getWorkspaceData({ projectId: id });
+  if (data.error) return <ErrorNotice error={data.error} />;
+  const project = data.projects.find((row) => row.id === id);
+  if (!project) notFound();
 
-  const client = d.clients.find((x) => x.id === p.client_id);
-  const activeStaff = d.staff.filter((s) => s.is_active);
-  const assigned = d.projectStaff.filter((x) => x.project_id === id).map((x) => x.staff_id);
-  const number = [p.office_prefix, p.project_number].filter(Boolean).join('');
+  const tasks = data.tasks.filter((task) => task.project_id === id && !task.archived_at);
+  const documents = data.documents.filter((doc) => doc.project_id === id);
+  const deadlines = data.deadlines.filter((deadline) => deadline.project_id === id && !deadline.archived_at);
+  const client = data.clients.find((row) => row.id === project.client_id);
+  const staff = data.staff.filter((member) => member.is_active).map((member) => ({ value: member.id, label: member.display_name }));
+  const assigned = data.projectStaff.filter((row) => row.project_id === id).map((row) => row.staff_id);
+  const number = [project.office_prefix, project.project_number].filter(Boolean).join('');
+  const canAdd = !project.archived_at;
+
   const menu: MenuItem[] = [
-    ...(p.status === 'Completed' ? [] : [{
+    ...(project.status === 'Completed' ? [] : [{
       label: 'Complete project',
       action: completeProjectAction,
       fields: { id },
       confirm: 'This checks that required intake, tasks, signed documents and deadline paperwork are done first.',
     }]),
-    p.archived_at
+    project.archived_at
       ? { label: 'Restore project', action: restoreProjectAction, fields: { id } }
       : { label: 'Archive project', action: archiveProjectAction, fields: { id }, confirm: 'It leaves the project list. You can restore it from the Archived tab.', danger: true },
   ];
   const details: [string, React.ReactNode][] = [
     ['Client', client && <Link href={`/clients/${client.id}`} className="hover:underline">{client.name}</Link>],
-    ['Timeframe', p.timeframe],
-    ['Assigned to', activeStaff.filter((s) => assigned.includes(s.id)).map((s) => s.display_name).join(', ')],
-    ['First contact', formatDay(p.first_contact_date)],
-    ['Proposal sent', formatDay(p.proposal_sent_date)],
-    ['Proposal accepted', formatDay(p.proposal_accepted_date)],
-    ['Date filed', formatDay(p.filed_date)],
+    ['Timeframe', project.timeframe],
+    ['Assigned to', staff.filter((member) => assigned.includes(member.value)).map((member) => member.label).join(', ')],
+    ['First contact', formatDay(project.first_contact_date)],
+    ['Proposal sent', formatDay(project.proposal_sent_date)],
+    ['Proposal accepted', formatDay(project.proposal_accepted_date)],
+    ['Date filed', formatDay(project.filed_date)],
   ];
+  const openTasks = tasks.filter((task) => task.status !== 'Completed').length;
+  const openDeadlines = deadlines.filter((deadline) => !deadline.satisfied_at).length;
 
   return (
     <>
       <PageHeader
         back={{ href: '/projects', label: 'Projects' }}
-        title={p.title}
-        description={[number, p.property_address !== p.title && p.property_address].filter(Boolean).join(' · ')}
+        title={project.title}
+        description={[number, project.property_address !== project.title && project.property_address].filter(Boolean).join(' · ')}
         actions={
           <>
-            {p.archived_at && <Badge variant="secondary">Archived</Badge>}
-            {p.status === 'Completed' ? <Badge>Completed</Badge> : <StageMenu projectId={id} stage={p.status} />}
+            {project.archived_at && <Badge variant="secondary">Archived</Badge>}
+            {project.status === 'Completed' ? <Badge>Completed</Badge> : <StageMenu projectId={id} stage={project.status} />}
             <FormDialog trigger={<Button variant="outline"><Pencil />Edit</Button>} title="Edit project" action={updateProjectAction}>
               <input type="hidden" name="id" value={id} />
-              <ProjectFields
-                project={p}
-                staff={activeStaff.map((s) => ({ value: s.id, label: s.display_name }))}
-                assigned={assigned}
-              />
+              <ProjectFields project={project} staff={staff} assigned={assigned} />
             </FormDialog>
             <MoreMenu items={menu} />
           </>
         }
       />
 
-      <Section title="Overview">
-        <div className="grid gap-6 p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-          <dl className="grid content-start gap-3 text-sm sm:grid-cols-2">
-            {details.map(([label, value]) => (
-              <div key={label}>
-                <dt className="text-xs text-muted-foreground">{label}</dt>
-                <dd>{value || <span className="text-muted-foreground">—</span>}</dd>
-              </div>
-            ))}
-          </dl>
-          <div className="grid content-start gap-4 text-sm">
-            <div>
-              <p className="text-xs text-muted-foreground">Services</p>
-              <div className="mt-1 flex flex-wrap gap-1.5">
-                {p.services.length ? p.services.map((service) => <Badge key={service} variant="outline">{service}</Badge>) : <span className="text-muted-foreground">—</span>}
-              </div>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">Details</p>
-              <p className="whitespace-pre-line">{p.details || <span className="text-muted-foreground">—</span>}</p>
-            </div>
-            {p.notes && (
-              <div>
-                <p className="text-xs text-muted-foreground">Notes</p>
-                <p className="whitespace-pre-line">{p.notes}</p>
-              </div>
-            )}
-            {p.historical_completed_unverified && <p className="text-xs text-muted-foreground">Imported as completed. The paperwork was never checked in this app.</p>}
-          </div>
-        </div>
-      </Section>
+      <Tabs defaultValue={tab && tabNames.includes(tab) ? tab : 'overview'} className="gap-6">
+        <TabsList className={listClass}>
+          <TabsTrigger value="overview" className={triggerClass}>Overview</TabsTrigger>
+          <TabsTrigger value="tasks" className={triggerClass}>Tasks{openTasks > 0 && <span className="text-xs text-muted-foreground">{openTasks}</span>}</TabsTrigger>
+          <TabsTrigger value="documents" className={triggerClass}>Documents{documents.length > 0 && <span className="text-xs text-muted-foreground">{documents.length}</span>}</TabsTrigger>
+          <TabsTrigger value="deadlines" className={triggerClass}>Deadlines{openDeadlines > 0 && <span className="text-xs text-muted-foreground">{openDeadlines}</span>}</TabsTrigger>
+          <TabsTrigger value="intake" className={triggerClass}>Presets and intake</TabsTrigger>
+        </TabsList>
 
-      {/* Step 6 turns these into tabs. */}
-      <div className="stack mt-6">
-<Card title="Intake & presets" id="intake"><div className="split"><div>{apps.length?apps.map(a=><div className="details" key={a.id}><strong>{a.preset_type} preset · revision {a.source_revision}</strong><p className="muted">Applied {new Date(a.applied_at).toLocaleDateString()}</p><ActionForm action={updateIntakeAction} label="Save intake"><input type="hidden" name="application_id" value={a.id}/><IntakeAnswers fields={((a.definition_snapshot as {intake_fields?: never[]})?.intake_fields||[])} answers={(a.intake_answers||{}) as Record<string,unknown>}/></ActionForm></div>):<Empty>No preset applications yet.</Empty>}</div><div><h3>Apply a preset</h3><p className="muted">Copies the current definition into this project.</p><ActionForm action={applyPresetAction} label="Apply preset"><input type="hidden" name="project_id" value={id}/><PresetSelection presets={[...d.presetTasks.filter(x=>!x.archived_at).map(x=>({id:x.id,name:x.name,type:'task',fields:x.intake_fields as never})),...d.presetGroups.filter(x=>!x.archived_at).map(x=>({id:x.id,name:x.name,type:'group',fields:[...(x.intake_fields as never[]),...d.presetGroupItems.filter(i=>i.group_id===x.id).flatMap(i=>((d.presetTasks.find(t=>t.id===i.preset_task_id)?.intake_fields||[]) as {id:string}[]).map(f=>({...f,id:i.id+':'+f.id}))) ] as never}))]}/></ActionForm></div></div></Card><Card title="Tasks" id="tasks"><div className="split"><div>{tasks.length?tasks.map(t=><details className="details" key={t.id}><summary>{t.parent_task_id?'↳ ':''}{t.title} · {t.status}</summary><ActionForm action={updateTaskAction}><input type="hidden" name="id" value={t.id}/><Field name="title" label="Title" defaultValue={t.title} required/><Field name="description" label="Description" type="textarea" defaultValue={t.description||''}/><Field name="status" label="Status" defaultValue={t.status} options={['To do','In progress','Blocked','Awaiting paperwork','Completed'].map(x=>({value:x,label:x}))}/><Field name="category" label="Category" defaultValue={t.category} options={['fieldwork','paperwork','other'].map(x=>({value:x,label:x}))}/><Field name="due_date" label="Due date" type="date" defaultValue={t.due_date||''}/><label className="field">Assigned staff<input type="hidden" name="staff_ids_present" value="1"/><select name="staff_ids" multiple defaultValue={d.taskStaff.filter(x=>x.task_id===t.id).map(x=>x.staff_id)}>{d.staff.filter(s=>s.is_active).map(s=><option key={s.id} value={s.id}>{s.display_name}</option>)}</select></label></ActionForm></details>):<Empty>No tasks on this project.</Empty>}</div><div><h3>Add task</h3><ActionForm action={createTaskAction} label="Add task"><input type="hidden" name="project_id" value={id}/><Field name="title" label="Title" required/><Field name="category" label="Category" required options={['fieldwork','paperwork','other'].map(x=>({value:x,label:x}))}/><Field name="parent_task_id" label="Parent task (optional)" options={tasks.filter(x=>!x.parent_task_id).map(x=>({value:x.id,label:x.title}))}/><Field name="due_date" label="Due date" type="date"/><Field name="description" label="Description" type="textarea" wide/><label className="field wide">Assigned staff<input type="hidden" name="staff_ids_present" value="1"/><select name="staff_ids" multiple>{d.staff.filter(s=>s.is_active).map(s=><option key={s.id} value={s.id}>{s.display_name}</option>)}</select></label></ActionForm></div></div></Card><Card title="Documents & verification" id="documents"><div className="split"><div>{docs.length?docs.map(doc=><div className="details" key={doc.id}><strong>{doc.title}</strong> · {doc.category} {doc.archived_at?'(archived)':''}{d.documentVersions.filter(v=>v.document_id===doc.id).map(v=><p key={v.id}>{v.original_filename} · {v.upload_state} {v.upload_state==='available'&&<Download id={v.id}/>}</p>)}</div>):<Empty>No documents uploaded.</Empty>}<h3>Required evidence</h3>{reqs.map(r=><div className="details" key={r.id}><strong>{r.label}</strong> · {r.verified_at?'Verified':'Needs verification'}{!r.verified_at&&<ActionForm action={verifyRequirementAction} label="Attest and verify"><input type="hidden" name="requirement_id" value={r.id}/><Field name="document_version_id" label="Available document version" required options={d.documentVersions.filter(v=>v.upload_state==='available'&&docs.some(doc=>doc.id===v.document_id&&!doc.archived_at)).map(v=>({value:v.id,label:v.original_filename}))}/></ActionForm>}</div>)}</div><div><h3>Upload document</h3><DocumentUpload projectId={id} documents={docs.filter(doc=>!doc.archived_at).map(doc=>({id:doc.id,title:doc.title,category:doc.category,subtype:doc.subtype}))}/></div></div></Card><Card title="Deadlines & reminders" id="deadlines"><div className="split"><div>{deadlines.length?deadlines.map(x=><div className="details" key={x.id}><strong>{x.label}</strong> · <span className="badge">{x.due_date}</span><p className="muted">{x.kind} · {x.satisfied_at?'Satisfied':'Open'} · notice offsets {x.notice_offsets.join(', ')} days</p><details><summary>Edit deadline</summary><ActionForm action={saveDeadlineAction}><input type="hidden" name="id" value={x.id}/><input type="hidden" name="project_id" value={id}/><Field name="label" label="Label" defaultValue={x.label} required/><Field name="kind" label="Type" defaultValue={x.kind} options={[{value:'permit',label:'Permit'},{value:'final_sign_off',label:'Final sign-off'}]}/><Field name="due_date" label="Due date" type="date" defaultValue={x.due_date} required/><Field name="notice_offsets" label="Notice offsets (days, comma-separated)" defaultValue={x.notice_offsets.join(',')}/><label className="field wide">Recipients<input type="hidden" name="recipient_ids_present" value="1"/><select name="recipient_ids" multiple defaultValue={d.deadlineRecipients.filter(r=>r.deadline_id===x.id).map(r=>r.staff_id)}>{d.staff.filter(s=>s.is_active&&s.email).map(s=><option value={s.id} key={s.id}>{s.display_name} · {s.email}</option>)}</select></label></ActionForm></details>{x.satisfied_at&&<ActionForm action={reopenDeadlineAction} label="Reopen deadline"><input type="hidden" name="id" value={x.id}/></ActionForm>}<ActionForm action={previewRemindersAction} label="Preview reminders"><input type="hidden" name="id" value={x.id}/></ActionForm>{d.reminderDeliveries.filter(r=>r.deadline_id===x.id).map(r=><p key={r.id}><span className="badge">{r.state}</span> {r.recipient_email} · {r.stage} {r.last_error||''}</p>)}</div>):<Empty>No deadlines yet.</Empty>}</div><div><h3>Add deadline</h3><p className="muted">Reminders default to 30, 14 and 3 days before the due date, then daily overdue at 9 AM Eastern.</p><ActionForm action={saveDeadlineAction} label="Add deadline"><input type="hidden" name="project_id" value={id}/><Field name="label" label="Label" required/><Field name="kind" label="Type" required options={[{value:'permit',label:'Permit'},{value:'final_sign_off',label:'Final sign-off'}]}/><Field name="due_date" label="Due date" type="date" required/><Field name="notice_offsets" label="Notice offsets (days, comma-separated)" defaultValue="30,14,3"/><label className="field wide">Recipients<input type="hidden" name="recipient_ids_present" value="1"/><select name="recipient_ids" multiple>{d.staff.filter(s=>s.is_active&&s.email).map(s=><option value={s.id} key={s.id}>{s.display_name} · {s.email}</option>)}</select></label></ActionForm></div></div></Card>
-      </div>
+        <TabsContent value="overview">
+          <Section title="Overview">
+            <div className="grid gap-6 p-4 md:grid-cols-2">
+              <dl className="grid content-start gap-3 text-sm sm:grid-cols-2">
+                {details.map(([label, value]) => (
+                  <div key={label}>
+                    <dt className="text-xs text-muted-foreground">{label}</dt>
+                    <dd>{value || <span className="text-muted-foreground">—</span>}</dd>
+                  </div>
+                ))}
+              </dl>
+              <div className="grid content-start gap-4 text-sm">
+                <div>
+                  <p className="text-xs text-muted-foreground">Services</p>
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    {project.services.length
+                      ? project.services.map((service) => <Badge key={service} variant="outline">{service}</Badge>)
+                      : <span className="text-muted-foreground">—</span>}
+                  </div>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Details</p>
+                  <p className="whitespace-pre-line">{project.details || <span className="text-muted-foreground">—</span>}</p>
+                </div>
+                {project.notes && (
+                  <div>
+                    <p className="text-xs text-muted-foreground">Notes</p>
+                    <p className="whitespace-pre-line">{project.notes}</p>
+                  </div>
+                )}
+                {project.historical_completed_unverified && (
+                  <p className="text-xs text-muted-foreground">Imported as completed. The paperwork was never checked in this app.</p>
+                )}
+              </div>
+            </div>
+          </Section>
+        </TabsContent>
+
+        <TabsContent value="tasks">
+          <TasksTab projectId={id} tasks={tasks} staff={staff} taskStaff={data.taskStaff} canAdd={canAdd} />
+        </TabsContent>
+
+        <TabsContent value="documents">
+          <DocumentsTab
+            projectId={id}
+            documents={documents}
+            versions={data.documentVersions.filter((version) => documents.some((doc) => doc.id === version.document_id))}
+            requirements={data.requirements.filter((item) => item.project_id === id)}
+            canUpload={canAdd}
+          />
+        </TabsContent>
+
+        <TabsContent value="deadlines">
+          <DeadlinesTab
+            projectId={id}
+            deadlines={deadlines}
+            recipients={data.deadlineRecipients}
+            deliveries={data.reminderDeliveries}
+            staff={data.staff}
+            canAdd={canAdd}
+          />
+        </TabsContent>
+
+        <TabsContent value="intake">
+          <IntakeTab projectId={id} data={data} canAdd={canAdd} />
+        </TabsContent>
+      </Tabs>
     </>
   );
 }
