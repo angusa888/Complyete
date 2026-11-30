@@ -20,7 +20,8 @@ begin
     values (gen_random_uuid(), uid, uid::text,
       jsonb_build_object('sub', uid::text, 'email', u.email, 'email_verified', true),
       'email', now(), now(), now());
-    insert into public.staff (auth_user_id, display_name, email, is_active)
-    values (uid, u.name, u.email, true);
+    -- Thadd (demo) is an admin, so the Team page works locally.
+    insert into public.staff (auth_user_id, display_name, email, is_active, is_admin)
+    values (uid, u.name, u.email, true, u.email = 'thadd.demo@complyete.test');
   end loop;
 end $$;

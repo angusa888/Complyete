@@ -35,7 +35,7 @@ await db.exec(`
  grant select on public.clients to anon;
  create policy "anyone can read clients for now" on public.clients for select to anon using(true);
 `);
-for (const filename of ['001_schema.sql','002_security.sql','003_workflows.sql','004_reminders.sql','005_reminder_reopen_revision.sql','006_project_stages.sql','007_call_regarding.sql']) {
+for (const filename of ['001_schema.sql','002_security.sql','003_workflows.sql','004_reminders.sql','005_reminder_reopen_revision.sql','006_project_stages.sql','007_call_regarding.sql','008_staff_access.sql']) {
   const sql = (await readFile(resolve(root, 'supabase/migrations', filename), 'utf8')).replace(/create extension if not exists pgcrypto;/i, '-- PGlite uses the built-in gen_random_uuid().');
   try { await db.exec(sql); console.log(`APPLIED ${filename}`); }
   catch (error) { console.error(`FAILED ${filename}: ${error.message}`); throw error; }
@@ -282,6 +282,23 @@ await check('atomic group save validates stable parent hierarchy and rolls back 
  await q('select save_preset_group($1,$2,null,$3,$4)',[group.id,'Edited group',[],items]);
  assert.equal((await one('select name from preset_groups where id=$1',[group.id])).name,'Edited group');
 }));
+await check('only admins change staff access, never their own, and only for invited staff', async () => {
+ const unlinked=await role('service_role',null,()=>one("insert into staff(display_name) values('Not invited yet') returning id"));
+ const other=await one('select id from staff where auth_user_id=$1',[inactive]);
+ await role('authenticated', user, () => denied('select set_staff_access($1,true,false)',[other.id],/Admin access required/));
+ await role('service_role', null, () => q('update staff set is_admin=true where id=$1',[staff.id]));
+ await role('authenticated', user, async () => {
+  await q('select set_staff_access($1,true,true)',[other.id]);
+  assert.deepEqual(await one('select is_active,is_admin from staff where id=$1',[other.id]),{is_active:true,is_admin:true});
+  await q('select set_staff_access($1,false,true)',[other.id]);
+  assert.deepEqual(await one('select is_active,is_admin from staff where id=$1',[other.id]),{is_active:false,is_admin:false});
+  await denied('select set_staff_access($1,false,false)',[staff.id],/own access/);
+  await denied('select set_staff_access($1,true,false)',[unlinked.id],/invite first/);
+  await denied('select set_staff_access(gen_random_uuid(),false,false)',[],/not found/);
+ });
+ await role('anon', null, () => denied('select set_staff_access($1,false,false)',[other.id],/permission denied/));
+ await role('service_role', null, () => q('update staff set is_admin=false where id=$1',[staff.id]));
+});
 // Optional actual workbook payload test: rows remain in this disposable, in-memory DB only.
 const payloadFile=process.argv[2];
 if(payloadFile) await check('real workbook creates exactly 557 projects, reruns idempotently and preserves malformed raw dates',async()=>role('service_role',null,async()=>{

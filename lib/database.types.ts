@@ -52,6 +52,7 @@ export type Database = {
       claim_reminder_deliveries: {Args: {p_limit?: number; p_now?: string}; Returns: Delivery[]};
       record_reminder_result: {Args: {p_delivery_id: string; p_lease_token: string; p_result: string; p_provider_id?: string | null; p_error?: string | null; p_metadata?: Json; p_now?: string}; Returns: undefined};
       save_preset_group: {Args: {p_group_id: string | null; p_name: string; p_description: string | null; p_intake_fields: Json; p_items: Json}; Returns: string};
+      set_staff_access: {Args: {p_staff_id: string; p_is_active: boolean; p_is_admin: boolean}; Returns: undefined};
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
