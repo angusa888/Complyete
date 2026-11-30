@@ -11,9 +11,9 @@ function buildCsp(nonce:string, supabaseUrl?: string) {
   return [
     `default-src 'self'`,
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ?" 'unsafe-eval'": ""}`,
-    isDev
-      ? `style-src 'self' 'unsafe-inline'`
-      : `style-src 'self' 'nonce-${nonce}'`,
+    // Inline styles stay allowed: sonner (toasts) and Radix (dialog scroll lock) add <style> tags
+    // that can't carry the nonce. Scripts keep the nonce, which is where the CSP protects us.
+    `style-src 'self' 'unsafe-inline'`,
     `img-src 'self' blob: data: ${sb}`.trim(),
     `font-src 'self' data:`,
     `connect-src 'self' ${sb} ${sbWs}`.trim(),
