@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { CheckSquare, FileText, Folder, House, Layers, LogOut, Phone, User, Users, type LucideIcon } from 'lucide-react';
@@ -41,10 +42,19 @@ function NavLink({ href, label, icon: Icon }: NavItem) {
 }
 
 export function AppSidebar({ name }: { name: string }) {
+  const pathname = usePathname();
+  const phoneNav = useRef<HTMLElement>(null);
+  // On phones the links scroll sideways, so bring the current page's link into view.
+  useEffect(() => {
+    const nav = phoneNav.current;
+    const link = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (nav && link) nav.scrollLeft += link.getBoundingClientRect().left - nav.getBoundingClientRect().left - (nav.clientWidth - link.offsetWidth) / 2;
+  }, [pathname]);
+
   return (
     <>
       {/* Phones: one scrolling row of links */}
-      <nav className="flex gap-1 overflow-x-auto border-b bg-sidebar p-2 md:hidden" aria-label="Main">
+      <nav ref={phoneNav} className="flex gap-1 overflow-x-auto border-b bg-sidebar p-2 md:hidden" aria-label="Main">
         {[...mainLinks, ...settingsLinks].map((link) => <NavLink key={link.href} {...link} />)}
         <form action={logoutAction} className="shrink-0">
           <button className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm font-medium text-foreground/80 hover:bg-black/5">
