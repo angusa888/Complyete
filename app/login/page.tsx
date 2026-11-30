@@ -16,7 +16,7 @@ export default async function Login() {
         <p className="muted">Sign in to the ESE staff workspace.</p>
         {configured ? (
           <>
-            <ActionForm action={loginAction} label="Sign in">
+            <ActionForm action={loginAction} label="Sign in" requireChange={false} block>
               <Field name="email" label="Email" type="email" required />
               <Field name="password" label="Password" type="password" required />
             </ActionForm>
