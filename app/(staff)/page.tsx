@@ -47,7 +47,7 @@ export default async function Overview() {
       </Card>
       <Card title="Quick access">
         <p className="muted">Find the details you need to move work forward.</p>
-        <div className="stack" style={{ marginTop: 18 }}>
+        <div className="stack mt-18">
           <Link className="button secondary" href="/clients">Browse clients</Link>
           <Link className="button secondary" href="/presets">Manage presets</Link>
           <Link className="button secondary" href="/documents">View documents</Link>
