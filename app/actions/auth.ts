@@ -73,6 +73,30 @@ export async function updatePasswordAction(_previous: AuthActionState, form: For
   } catch { return { error: connectionError }; }
 }
 
+// The link in an invite email opens /set-password. The token is only used here, when they submit
+// a password, so an email scanner that opens the link first can't use it up.
+const tokenHashSchema = z.string().regex(/^[\w-]{10,200}$/);
+const expiredInvite = "This invite link has expired or was already used. Ask your administrator to send a new one.";
+
+export async function setPasswordAction(_previous: AuthActionState, form: FormData): Promise<AuthActionState> {
+  const supabase = await getSupabaseServerClient();
+  if (!supabase) return { error: SUPABASE_SETUP_MESSAGE };
+  const tokenHash = tokenHashSchema.safeParse(form.get("token_hash"));
+  if (!tokenHash.success || form.get("type") !== "invite") return { error: expiredInvite };
+  const password = passwordSchema.safeParse(form.get("password"));
+  if (!password.success) return { error: "Use a password with 12 to 256 characters." };
+  if (form.get("confirmPassword") !== password.data) return { error: "Passwords must match." };
+  try {
+    const { data, error } = await supabase.auth.verifyOtp({ token_hash: tokenHash.data, type: "invite" });
+    if (error || !data.user) return { error: expiredInvite };
+    // They're signed in now, so if this fails they can still set a password from the Account page.
+    const { error: passwordError } = await supabase.auth.updateUser({ password: password.data });
+    if (passwordError) return { error: "Your account is set up, but the password wasn't saved. Open Account in the sidebar to set one." };
+  } catch { return { error: connectionError }; }
+  revalidatePath("/", "layout");
+  redirect("/");
+}
+
 export async function resetPasswordAction(_previous: AuthActionState, form: FormData): Promise<AuthActionState> {
   const supabase = await getSupabaseServerClient();
   if (!supabase) return { error: SUPABASE_SETUP_MESSAGE };

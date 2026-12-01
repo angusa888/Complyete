@@ -1,6 +1,6 @@
 # Database and RPC contract
 
-Apply migrations 001–005 in order. All application database calls use the signed-in user JWT and public anon key. No service key in the UI. Provision Auth users and matching `staff` administratively; there is no signup or activation trigger. `staff.id` is the domain UUID, `staff.auth_user_id` matches Auth.
+Apply migrations 001–005 in order. All application database calls use the signed-in user JWT and public anon key. No service key in the UI. Admins invite staff from the Team page, where the `invite-staff` Edge Function creates the Auth user and matching `staff` row; there is no public signup. `staff.id` is the domain UUID, `staff.auth_user_id` matches Auth.
 
 ## Shared shapes
 

@@ -13,14 +13,34 @@ additional_redirect_urls = ["http://localhost:3000/**"]
 [auth.email]
 enabled = true
 enable_confirmations = true
+# Invite links last 24 hours, the longest Supabase allows.
+otp_expiry = 86400
+[auth.email.template.invite]
+subject = "Set up your Complyete account"
+content_path = "./supabase/templates/invite.html"
+[auth.rate_limit]
+# Emails Auth can send per hour (invites and password resets). The default of 2 is too low once SMTP is set up.
+email_sent = 30
 [remotes.production]
 project_id = "rlbqcrffhzwnwjogrzfx"
 [remotes.production.auth]
 site_url = "https://admin.ese-llc.com"
 additional_redirect_urls = ["https://admin.ese-llc.com/**"]
+# Production email goes through Resend. Locally, Supabase catches every email in Mailpit (http://localhost:54324).
+[remotes.production.auth.email.smtp]
+enabled = true
+host = "smtp.resend.com"
+port = 465
+user = "resend"
+pass = "env(RESEND_API_KEY)"
+admin_email = "noreply@ese-llc.com"
+sender_name = "East-SouthEast"
 [storage]
 enabled = true
 file_size_limit = "25MB"
+[functions.invite-staff]
+# The function checks the caller's sign-in itself and only lets active admins invite.
+verify_jwt = false
 [functions.dispatch-reminders]
 # Custom SHA-256 constant-time bearer-secret comparison in the function; never public work.
 verify_jwt = false
