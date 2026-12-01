@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { CheckSquare, FileText, Folder, House, Layers, LogOut, Phone, User, Users, type LucideIcon } from 'lucide-react';
+import { CheckSquare, FileText, Folder, House, Layers, LogOut, Phone, User, UserCog, Users, type LucideIcon } from 'lucide-react';
 import { logoutAction } from '@/app/actions/auth';
 import { cn } from '@/lib/utils';
 
@@ -18,8 +18,9 @@ const mainLinks: NavItem[] = [
   { href: '/documents', label: 'Documents', icon: FileText },
 ];
 
-const settingsLinks: NavItem[] = [
+const settingsLinks = (isAdmin: boolean): NavItem[] => [
   { href: '/presets', label: 'Presets', icon: Layers },
+  ...(isAdmin ? [{ href: '/team', label: 'Team', icon: UserCog }] : []),
   { href: '/account', label: 'Account', icon: User },
 ];
 
@@ -41,8 +42,9 @@ function NavLink({ href, label, icon: Icon }: NavItem) {
   );
 }
 
-export function AppSidebar({ name }: { name: string }) {
+export function AppSidebar({ name, isAdmin }: { name: string; isAdmin: boolean }) {
   const pathname = usePathname();
+  const settings = settingsLinks(isAdmin);
   const phoneNav = useRef<HTMLElement>(null);
   // On phones the links scroll sideways, so bring the current page's link into view.
   useEffect(() => {
@@ -55,7 +57,7 @@ export function AppSidebar({ name }: { name: string }) {
     <>
       {/* Phones: one scrolling row of links */}
       <nav ref={phoneNav} className="flex gap-1 overflow-x-auto border-b bg-sidebar p-2 md:hidden" aria-label="Main">
-        {[...mainLinks, ...settingsLinks].map((link) => <NavLink key={link.href} {...link} />)}
+        {[...mainLinks, ...settings].map((link) => <NavLink key={link.href} {...link} />)}
         <form action={logoutAction} className="shrink-0">
           <button className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm font-medium text-foreground/80 hover:bg-black/5">
             <LogOut className="size-4" />
@@ -75,7 +77,7 @@ export function AppSidebar({ name }: { name: string }) {
         </nav>
         <div className="mt-auto grid grid-cols-1 gap-0.5">
           <p className="px-2 pb-1 text-xs font-medium text-muted-foreground">Settings</p>
-          {settingsLinks.map((link) => <NavLink key={link.href} {...link} />)}
+          {settings.map((link) => <NavLink key={link.href} {...link} />)}
           <form action={logoutAction} className="mt-2 flex items-center gap-2 border-t px-2 pt-3">
             <span className="min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
             <button className="rounded-md p-1 text-muted-foreground hover:bg-black/5 hover:text-foreground" aria-label="Sign out" title="Sign out">
