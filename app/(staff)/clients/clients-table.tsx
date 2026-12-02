@@ -4,9 +4,11 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Search } from 'lucide-react';
+import { selectClass } from '@/components/action-form';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { cn } from '@/lib/utils';
 
 export type ClientRow = {
   id: number;
@@ -17,7 +19,14 @@ export type ClientRow = {
   clientNumber: string | null;
   projects: number;
   lastCall: string | null;
+  lastCallAt: string | null; // for sorting
   archived: boolean;
+};
+
+const sorts = {
+  name: { label: 'Name A–Z', compare: (a: ClientRow, b: ClientRow) => a.name.localeCompare(b.name) },
+  call: { label: 'Most recent call', compare: (a: ClientRow, b: ClientRow) => (b.lastCallAt ?? '').localeCompare(a.lastCallAt ?? '') },
+  projects: { label: 'Most projects', compare: (a: ClientRow, b: ClientRow) => b.projects - a.projects || a.name.localeCompare(b.name) },
 };
 
 // Filtering happens in the browser, so search results show as you type.
@@ -25,6 +34,7 @@ export function ClientsTable({ clients }: { clients: ClientRow[] }) {
   const router = useRouter();
   const [query, setQuery] = useState('');
   const [view, setView] = useState('active');
+  const [sort, setSort] = useState<keyof typeof sorts>('name');
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const archivedCount = clients.filter((client) => client.archived).length;
   const shown = clients
@@ -32,7 +42,8 @@ export function ClientsTable({ clients }: { clients: ClientRow[] }) {
     .filter((client) => {
       const text = [client.name, client.company, client.phone, client.email, client.clientNumber].join(' ').toLowerCase();
       return words.every((word) => text.includes(word));
-    });
+    })
+    .sort(sorts[sort].compare);
 
   return (
     <div className="grid grid-cols-1 gap-4">
@@ -54,6 +65,10 @@ export function ClientsTable({ clients }: { clients: ClientRow[] }) {
             <TabsTrigger value="archived">Archived{archivedCount > 0 && ` (${archivedCount})`}</TabsTrigger>
           </TabsList>
         </Tabs>
+        <select data-slot="native-select" value={sort} onChange={(event) => setSort(event.target.value as keyof typeof sorts)} aria-label="Sort clients" className={cn(selectClass, 'w-auto')}>
+          {Object.entries(sorts).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+        <span className="ml-auto text-sm text-muted-foreground">{shown.length} {shown.length === 1 ? 'client' : 'clients'}</span>
       </div>
 
       {shown.length ? (

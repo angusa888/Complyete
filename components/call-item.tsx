@@ -8,7 +8,7 @@ import type { Tables } from '@/lib/database.types';
 import { formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
-// One call in a list: caller, when, what it was about. Click it to read the whole call and add follow-ups.
+// One call in a list: caller, when, what it was about. Click it to read the whole call and add notes.
 // Used on Calls, Home and the client page, so a call looks and opens the same everywhere.
 export function CallItem({ call, updates, client, project, staffNames }: {
   call: Tables<'call_logs'>;
@@ -33,7 +33,7 @@ export function CallItem({ call, updates, client, project, staffNames }: {
             </span>
             {about && <span className="text-xs text-muted-foreground">{about}</span>}
             <span className="line-clamp-2 text-muted-foreground">{call.summary}</span>
-            {updates.length > 0 && <span className="text-xs text-primary">{updates.length} {updates.length === 1 ? 'follow-up' : 'follow-ups'}</span>}
+            {updates.length > 0 && <span className="text-xs text-primary">{updates.length} {updates.length === 1 ? 'note' : 'notes'}</span>}
           </button>
         </DialogTrigger>
         <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-xl">
@@ -46,7 +46,7 @@ export function CallItem({ call, updates, client, project, staffNames }: {
               </DialogDescription>
             </DialogHeader>
             {!call.deleted_at && (
-              <MoreMenu items={[{ label: 'Delete call', action: deleteCallAction, fields: { id: call.id }, confirm: 'The conversation and its follow-ups stay on record, marked as deleted.', danger: true }]} />
+              <MoreMenu items={[{ label: 'Delete call', action: deleteCallAction, fields: { id: call.id }, confirm: 'The conversation and its notes stay on record, marked as deleted.', danger: true }]} />
             )}
           </div>
           <dl className="grid gap-3 text-sm sm:grid-cols-2">
@@ -77,7 +77,7 @@ export function CallItem({ call, updates, client, project, staffNames }: {
                     <p className="whitespace-pre-line">{update.body}</p>
                   </div>
                   {!update.deleted_at && !call.deleted_at && (
-                    <MoreMenu items={[{ label: 'Delete follow-up', action: deleteCallUpdateAction, fields: { id: update.id }, confirm: 'The text stays on record, marked as deleted.', danger: true }]} />
+                    <MoreMenu items={[{ label: 'Delete note', action: deleteCallUpdateAction, fields: { id: update.id }, confirm: 'The text stays on record, marked as deleted.', danger: true }]} />
                   )}
                 </li>
               ))}
@@ -86,9 +86,9 @@ export function CallItem({ call, updates, client, project, staffNames }: {
 
           {!call.deleted_at && (
             <div className="border-t pt-3">
-              <ActionForm action={addCallUpdateAction} label="Add follow-up">
+              <ActionForm action={addCallUpdateAction} label="Add note">
                 <input type="hidden" name="call_log_id" value={call.id} />
-                <Field name="body" label="Follow-up" type="textarea" required />
+                <Field name="body" label="Add a note" type="textarea" required hint="Anything that happened after the call, like “Called back, left a message.” It’s saved with your name and the time." />
               </ActionForm>
             </div>
           )}
