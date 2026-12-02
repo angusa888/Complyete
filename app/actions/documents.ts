@@ -237,7 +237,7 @@ export async function getDownloadUrl(versionId: string): Promise<{ error?: strin
     const context = await activeContext();
     const { data: version, error: versionError } = await context.supabase
       .from("document_versions")
-      .select("document_id,object_path,upload_state")
+      .select("document_id,object_path,original_filename,upload_state")
       .eq("id", id)
       .maybeSingle();
     if (versionError) throw versionError;
@@ -251,9 +251,10 @@ export async function getDownloadUrl(versionId: string): Promise<{ error?: strin
       .maybeSingle();
     if (documentError) throw documentError;
     if (!document || document.archived_at) throw new UserInputError("This document is archived or unavailable.");
+    // Storage keeps files under a generated path. `download` makes the browser save it under the name it was uploaded with.
     const { data, error } = await context.supabase.storage
       .from(BUCKET)
-      .createSignedUrl(version.object_path, SIGNED_URL_TTL_SECONDS);
+      .createSignedUrl(version.object_path, SIGNED_URL_TTL_SECONDS, { download: version.original_filename });
     if (error) throw error;
     if (!data?.signedUrl) throw new UserInputError("A download link could not be created.");
     return { url: data.signedUrl };
