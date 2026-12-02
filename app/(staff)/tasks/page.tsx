@@ -1,11 +1,13 @@
 import Link from 'next/link';
 import { getWorkspaceData } from '@/lib/features/workspace';
+import { requireActiveStaff } from '@/lib/supabase/auth';
+import { AddTaskDialog } from '@/components/add-task-dialog';
 import { PageHeader } from '@/components/page-header';
 import { Section } from '@/components/section';
 import { TaskRow } from '@/components/task-row';
 import { ErrorNotice } from '@/components/error-notice';
 import type { Tables } from '@/lib/database.types';
-import { addDays, officeToday } from '@/lib/format';
+import { addDays, officeToday, projectLabel, projectNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 type Task = Tables<'tasks'>;
@@ -24,8 +26,9 @@ function Chip({ href, active, children }: { href: string; active: boolean; child
 
 export default async function TasksPage({ searchParams }: { searchParams: Promise<{ who?: string; show?: string }> }) {
   const { who = '', show = '' } = await searchParams;
-  const data = await getWorkspaceData({ sections: ['tasks', 'taskStaff', 'projects', 'staff'] });
+  const [data, { staff: me }] = await Promise.all([getWorkspaceData({ sections: ['tasks', 'taskStaff', 'projects', 'staff'] }), requireActiveStaff()]);
   const staff = data.staff.filter((member) => member.is_active).map((member) => ({ value: member.id, label: member.display_name }));
+  const others = staff.filter((member) => member.value !== me.id);
   const projects = new Map(data.projects.filter((project) => !project.archived_at).map((project) => [project.id, project]));
   const assignedTo = (taskId: string) => data.taskStaff.filter((link) => link.task_id === taskId).map((link) => link.staff_id);
   const showDone = show === 'completed';
@@ -53,11 +56,16 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
 
   return (
     <>
-      <PageHeader title="Tasks" description="Everything open across ESE’s projects, by due date. Add tasks from a project." />
+      <PageHeader
+        title="Tasks"
+        description="Everything open across ESE’s projects, by due date."
+        actions={<AddTaskDialog primary staff={staff} projects={[...projects.values()].map((project) => ({ value: project.id, label: projectLabel(project) }))} />}
+      />
       <ErrorNotice error={data.error} />
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Chip href={link({ who: '' })} active={!who}>Everyone</Chip>
-        {staff.map((member) => <Chip key={member.value} href={link({ who: member.value })} active={who === member.value}>{member.label}</Chip>)}
+        <Chip href={link({ who: me.id })} active={who === me.id}>Mine</Chip>
+        {others.map((member) => <Chip key={member.value} href={link({ who: member.value })} active={who === member.value}>{member.label}</Chip>)}
         <span className="ml-auto text-sm">
           <Link href={link({ show: showDone ? '' : 'completed' })} className="text-primary hover:underline">
             {showDone ? 'Show open tasks' : 'Show completed'}
@@ -77,7 +85,7 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
                     task={task}
                     staff={staff}
                     assigned={assignedTo(task.id)}
-                    project={{ id: project.id, title: [project.office_prefix, project.project_number].filter(Boolean).join('') || project.title }}
+                    project={{ id: project.id, title: projectNumber(project) || project.title }}
                   />
                 );
               })}
@@ -86,7 +94,7 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
         ))}
         {!tasks.length && (
           <p className="rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">
-            {showDone ? 'No completed tasks yet.' : 'Nothing open. New tasks come from projects and presets.'}
+            {showDone ? 'No completed tasks yet.' : who ? 'Nothing open for this person.' : 'Nothing open. Add a task here or on a project.'}
           </p>
         )}
       </div>
