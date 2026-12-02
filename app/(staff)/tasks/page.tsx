@@ -94,7 +94,7 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
         ))}
         {!tasks.length && (
           <p className="rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">
-            {showDone ? 'No completed tasks yet.' : who ? 'Nothing open for this person.' : 'Nothing open. Add a task here or on a project.'}
+            {showDone ? 'No completed tasks yet.' : who ? 'Nothing open for this person.' : 'Nothing open. Add a task here, or load a preset from a project’s Tasks tab.'}
           </p>
         )}
       </div>

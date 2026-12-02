@@ -18,12 +18,13 @@ function withSubtasks(list: Task[]) {
     .flatMap((task) => [task, ...list.filter((child) => child.parent_task_id === task.id)]);
 }
 
-export function TasksTab({ projectId, tasks, staff, taskStaff, canAdd }: {
+export function TasksTab({ projectId, tasks, staff, taskStaff, canAdd, presetButton }: {
   projectId: string;
   tasks: Task[];
   staff: Option[];
   taskStaff: Tables<'task_staff'>[];
   canAdd: boolean;
+  presetButton: React.ReactNode; // Add from preset
 }) {
   const open = withSubtasks(tasks.filter((task) => task.status !== 'Completed'));
   const done = withSubtasks(tasks.filter((task) => task.status === 'Completed'));
@@ -42,16 +43,23 @@ export function TasksTab({ projectId, tasks, staff, taskStaff, canAdd }: {
       title="Tasks"
       count={open.length}
       actions={canAdd && (
-        <FormDialog trigger={<Button variant="outline" size="sm"><Plus />Add task</Button>} title="New task" action={createTaskAction} label="Add task">
-          <input type="hidden" name="project_id" value={projectId} />
-          <TaskFields
-            staff={staff}
-            parents={tasks.filter((task) => !task.parent_task_id && task.status !== 'Completed').map((task) => ({ value: task.id, label: task.title }))}
-          />
-        </FormDialog>
+        <div className="flex gap-2">
+          {presetButton}
+          <FormDialog trigger={<Button variant="outline" size="sm"><Plus />Add task</Button>} title="New task" action={createTaskAction} label="Add task">
+            <input type="hidden" name="project_id" value={projectId} />
+            <TaskFields
+              staff={staff}
+              parents={tasks.filter((task) => !task.parent_task_id && task.status !== 'Completed').map((task) => ({ value: task.id, label: task.title }))}
+            />
+          </FormDialog>
+        </div>
       )}
     >
-      {open.length ? <ul className="divide-y">{open.map(row)}</ul> : <p className="p-4 text-sm text-muted-foreground">Nothing left to do here.</p>}
+      {open.length ? <ul className="divide-y">{open.map(row)}</ul> : (
+        <p className="p-4 text-sm text-muted-foreground">
+          {tasks.length ? 'Nothing left to do here.' : 'No tasks yet. Add one, or use Add from preset to load a standard list like Property Staking.'}
+        </p>
+      )}
       {done.length > 0 && (
         <details className="border-t">
           <summary className="cursor-pointer px-4 py-2.5 text-sm font-normal text-muted-foreground">Completed ({done.length})</summary>
