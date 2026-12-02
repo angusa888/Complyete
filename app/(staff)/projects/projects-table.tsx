@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Search } from 'lucide-react';
 import { selectClass } from '@/components/action-form';
 import { Badge } from '@/components/ui/badge';
@@ -31,6 +32,7 @@ const views = {
 
 // Filtering happens in the browser, so search results show as you type.
 export function ProjectsTable({ projects }: { projects: ProjectRow[] }) {
+  const router = useRouter();
   const [query, setQuery] = useState('');
   const [view, setView] = useState<keyof typeof views>('open');
   const [stage, setStage] = useState('');
@@ -93,7 +95,8 @@ export function ProjectsTable({ projects }: { projects: ProjectRow[] }) {
             </TableHeader>
             <TableBody>
               {shown.map((project) => (
-                <TableRow key={project.id}>
+                // The whole row opens the project. The client link inside it still goes to the client.
+                <TableRow key={project.id} className="cursor-pointer" onClick={(event) => !(event.target as HTMLElement).closest('a') && router.push(`/projects/${project.id}`)}>
                   <TableCell className="pl-4 text-muted-foreground">{project.number || '—'}</TableCell>
                   <TableCell className="max-w-96 whitespace-normal">
                     <Link href={`/projects/${project.id}`} className="font-medium hover:underline">{project.title}</Link>

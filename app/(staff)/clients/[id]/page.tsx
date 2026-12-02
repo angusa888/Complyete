@@ -15,6 +15,7 @@ import { ErrorNotice } from '@/components/error-notice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { callOptions } from '@/lib/call-options';
+import { projectNumber } from '@/lib/format';
 
 export default async function ClientPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -95,15 +96,15 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
             {projects.length ? (
               <ul className="divide-y">
                 {projects.map((project) => (
-                  <li key={project.id} className="flex items-center gap-3 px-4 py-3 text-sm">
-                    <span className="w-28 shrink-0 text-muted-foreground">
-                      {[project.office_prefix, project.project_number].filter(Boolean).join('') || '—'}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <Link href={`/projects/${project.id}`} className="font-medium hover:underline">{project.title}</Link>
-                      {project.property_address && <div className="truncate text-xs text-muted-foreground">{project.property_address}</div>}
-                    </div>
-                    {project.archived_at ? <Badge variant="outline">Archived</Badge> : <Badge variant="secondary">{project.status}</Badge>}
+                  <li key={project.id}>
+                    <Link href={`/projects/${project.id}`} className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-muted/50">
+                      <span className="w-28 shrink-0 text-muted-foreground">{projectNumber(project) || '—'}</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="font-medium">{project.title}</div>
+                        {project.property_address && project.property_address !== project.title && <div className="truncate text-xs text-muted-foreground">{project.property_address}</div>}
+                      </div>
+                      {project.archived_at ? <Badge variant="outline">Archived</Badge> : <Badge variant="secondary">{project.status}</Badge>}
+                    </Link>
                   </li>
                 ))}
               </ul>

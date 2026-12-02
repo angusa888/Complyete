@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Search } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -21,6 +22,7 @@ export type ClientRow = {
 
 // Filtering happens in the browser, so search results show as you type.
 export function ClientsTable({ clients }: { clients: ClientRow[] }) {
+  const router = useRouter();
   const [query, setQuery] = useState('');
   const [view, setView] = useState('active');
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -68,7 +70,8 @@ export function ClientsTable({ clients }: { clients: ClientRow[] }) {
             </TableHeader>
             <TableBody>
               {shown.map((client) => (
-                <TableRow key={client.id}>
+                // The whole row opens the client.
+                <TableRow key={client.id} className="cursor-pointer" onClick={(event) => !(event.target as HTMLElement).closest('a') && router.push(`/clients/${client.id}`)}>
                   <TableCell className="pl-4">
                     <Link href={`/clients/${client.id}`} className="font-medium hover:underline">{client.name}</Link>
                     {client.company && <div className="text-xs text-muted-foreground">{client.company}</div>}
