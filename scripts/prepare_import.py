@@ -23,6 +23,8 @@ FIELDS = ['project_number', 'client_name', 'property_address', 'details',
           'original_status', 'notes', 'legacy_assignment', 'first_contact_date',
           'proposal_sent_date', 'proposal_accepted_date', 'filed_date', 'notes_2', 'meeting_date']
 DATE_FIELDS = set(FIELDS[7:11] + ['meeting_date'])
+# The unlabeled column before Project # holds the office prefix (C-, H-, P-...). The proposals sheet has none.
+PREFIX_COLUMN = {'Project Tracker': 2, 'Project Tracker (COMPLETED)': 2}
 NON_PEOPLE = {'field', 'office', 'tbd', 'n/a', 'na', 'none', 'all', 'staff', '?', '-'}
 
 def text(value):
@@ -99,6 +101,12 @@ def prepare(workbook: Path):
                 else:
                     mapped[field] = text(value)
             mapped.setdefault('meeting_date', None)
+            if sheet_name in PREFIX_COLUMN:
+                prefix_cell = sheet.cell(row_number, PREFIX_COLUMN[sheet_name])
+                source[prefix_cell.coordinate] = {**raw_value(prefix_cell.value), 'data_type': prefix_cell.data_type, 'number_format': prefix_cell.number_format}
+                mapped['office_prefix'] = text(values.cell(row_number, PREFIX_COLUMN[sheet_name]).value)
+            else:
+                mapped['office_prefix'] = None
             mapped['notes'] = '\n\n'.join(v for v in [mapped.get('notes'), mapped.pop('notes_2', None)] if v) or None
             mapped['title'] = mapped.get('property_address') or mapped.get('project_number') or 'Imported project'
             assignment = mapped.get('legacy_assignment')
