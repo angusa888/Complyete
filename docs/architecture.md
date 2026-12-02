@@ -21,7 +21,7 @@ flowchart LR
 - **Supabase Storage:** keeps project documents private. Uploads use generated immutable version paths; download requests are authorized and use short-lived signed URLs. Replacing a file creates another version rather than overwriting the stored object.
 - **Cloudflare Workers:** required host for the staff web application, built with Vinext/Vite from `wrangler.jsonc` and `vite.config.ts`. The Cloudflare deploy step is separate from Supabase migrations and reminder scheduling.
 - **Supabase Cron and Edge Function:** an hourly pg_cron job (migration 010) calls the POST-only reminder handler through pg_net. Preview is the default. Sending requires the bearer secret the deploy rotates into the function and Vault, the service-role key, a Resend API key and explicit delivery enablement.
-- **Resend:** sends immutable, idempotent requests. Demo mode redirects all recipients to `revisa@rpi.edu`; live mode is opt-in and limited to active ESE staff selected for a deadline.
+- **Resend:** sends immutable, idempotent requests to the active ESE staff selected for a deadline. Until switchover the `REMINDER_SEND_ALL_TO` secret sends every one to a single tester instead.
 - **Tracker import:** runs offline from an administrator workstation. A service-role key is used only in that process. Source row identity and workbook checksum support retry without collapsing repeated project numbers or addresses.
 
 ## Data invariants

@@ -244,8 +244,6 @@ export async function previewRemindersAction(_previous: ActionState, form: FormD
       now: new Date(),
       from: process.env.REMINDER_FROM || "East-SouthEast <noreply@ese-llc.com>",
       appUrl: safeHttpsAppUrl(process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL),
-      // Shows the real recipients. A preview never queues or sends anything.
-      mode: "live",
     });
     return {
       success: previews.length ? "Reminder preview ready. No email was queued or sent." : "No reminder is currently due to preview. No email was queued or sent.",

@@ -30,7 +30,7 @@ Upload an allowed file under Proposal, Transmittal, Filings, Permits, Compliance
 
 1. Add a permit or final sign-off deadline to a project, pick the ESE staff to remind, and set the notice days.
 2. Click Preview email on the deadline. It shows the email each person would get today. Nothing is queued or sent.
-3. For an inbox demonstration, set the `REMINDER_MODE` repository variable to `demo` and run the Deploy workflow. Demo mode sends every reminder to `revisa@rpi.edu` instead of staff. The hourly job sends from 9 AM New York time.
+3. The hourly job sends from 9 AM New York time. Until switchover every reminder goes to the tester address in the `REMINDER_SEND_ALL_TO` secret instead of staff.
 4. Click Mark done on the deadline. Its reminders stop. Undo, or Reopen from the deadline's menu, starts them again.
 
 The current deadline defaults are 30, 14, and 3 days before due date, then daily at 9 a.m. America/New_York once overdue. See [reminder setup](setup.md#reminder-emails).

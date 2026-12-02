@@ -122,17 +122,9 @@ The Deploy workflow sets up the rest, so nothing is configured by hand in the da
 
 - deploys `dispatch-reminders` alongside `invite-staff`;
 - makes a new random bearer secret, gives it to the function as `REMINDER_CRON_SECRET`, and gives it to the job with `configure_reminder_job()`, which keeps it in Vault (never in the repo);
-- sets `REMINDER_MODE`, `REMINDER_DELIVERY_ENABLED`, `RESEND_API_KEY`, `REMINDER_FROM` and `APP_URL` as function secrets. Supabase provides `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` itself.
+- sets `RESEND_API_KEY`, `REMINDER_FROM`, `APP_URL` and `REMINDER_SEND_ALL_TO` as function secrets. Supabase provides `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` itself.
 
-`REMINDER_MODE` comes from the GitHub repository variable of the same name:
-
-| Value | What happens |
-| --- | --- |
-| not set, or `preview` | Nothing is queued or sent. |
-| `demo` | Every reminder goes to `revisa@rpi.edu` instead of staff. |
-| `live` | Each reminder goes to the staff picked on that deadline. |
-
-Change it with `gh variable set REMINDER_MODE --body live`, then run the Deploy workflow again.
+Each reminder goes to the staff picked on that deadline. Until switchover, the GitHub secret `REMINDER_SEND_ALL_TO` holds one tester address, and every reminder goes there instead, with a first line saying who it was meant for. At switchover, delete that secret and run the Deploy workflow again.
 
 Reminders go out 30, 14 and 3 days before a deadline (editable on each deadline) and every day at 9 AM once it's overdue. Marking the deadline done stops them, and reopening it starts them again. See [reminder and database contracts](schema-contract.md#service-only-reminder-rpcs).
 
@@ -143,4 +135,4 @@ npx supabase functions serve --env-file supabase/functions/.env
 npx supabase db query "select public.configure_reminder_job('http://kong:8000/functions/v1', '<the same REMINDER_CRON_SECRET>')"
 ```
 
-The local job then runs on the hour. To run it right away: `curl -X POST -H "Authorization: Bearer <secret>" http://127.0.0.1:54321/functions/v1/dispatch-reminders`. In `preview` mode the response lists the emails it would send.
+The local job then runs on the hour. To run it right away: `curl -X POST -H "Authorization: Bearer <secret>" http://127.0.0.1:54321/functions/v1/dispatch-reminders`. Without `RESEND_API_KEY` in that file, the response lists the emails it would send and nothing goes out.

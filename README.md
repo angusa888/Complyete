@@ -8,7 +8,7 @@ Complyete is an internal ESE staff workspace for clients, property projects, cal
 - Client records with archive/restore and linked project/call history.
 - Multiple property projects per client, multiple staff assignments, append-only call notes, and reusable task/group presets with copied intake snapshots.
 - Project tasks, private versioned documents, signed-document verification, and completion checks.
-- Multiple permit and final sign-off deadlines with preview-first email reminders. Demo delivery redirects to `revisa@rpi.edu`; live delivery requires explicit configuration.
+- Multiple permit and final sign-off deadlines with email reminders to the staff picked on each one. Until switchover they all go to one tester address (see [reminder setup](docs/setup.md#reminder-emails)).
 - Import of the supplied project-tracker workbook while retaining each source row and review flags. Do not create synthetic records to demonstrate the tracker workflow.
 
 The application is Next.js with Supabase Auth, PostgreSQL and private Storage. **Cloudflare Workers is the required application host.** The repository uses Vinext/Vite for the Worker build. Reminder scheduling is separate: Supabase Cron invokes a Supabase Edge Function, which uses Resend.

@@ -67,8 +67,8 @@ jobs:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           PROJECT_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
           APP_URL: ${{ vars.NEXT_PUBLIC_APP_URL }}
-          # preview: nothing sends. demo: every reminder goes to revisa@rpi.edu. live: the staff picked on each deadline.
-          REMINDER_MODE: ${{ vars.REMINDER_MODE || 'preview' }}
+          # Until switchover every reminder goes to this one address. Delete the secret and run Deploy again to send to staff.
+          REMINDER_SEND_ALL_TO: ${{ secrets.REMINDER_SEND_ALL_TO }}
         run: |
           # A new secret on every deploy, shared by the function and the database's hourly job. It never leaves Supabase.
           CRON_SECRET=$(openssl rand -hex 32)
@@ -76,12 +76,12 @@ jobs:
           umask 077
           cat > "$RUNNER_TEMP/reminders.env" <<EOF
           REMINDER_CRON_SECRET=$CRON_SECRET
-          REMINDER_MODE=$REMINDER_MODE
-          REMINDER_DELIVERY_ENABLED=true
           RESEND_API_KEY=$RESEND_API_KEY
           REMINDER_FROM="East-SouthEast <noreply@ese-llc.com>"
           APP_URL=$APP_URL
           EOF
+          if [ -n "$REMINDER_SEND_ALL_TO" ]; then echo "REMINDER_SEND_ALL_TO=$REMINDER_SEND_ALL_TO" >> "$RUNNER_TEMP/reminders.env"; fi
           npx supabase secrets set --env-file "$RUNNER_TEMP/reminders.env" --yes
           rm "$RUNNER_TEMP/reminders.env"
+          if [ -z "$REMINDER_SEND_ALL_TO" ]; then npx supabase secrets unset REMINDER_SEND_ALL_TO --yes || true; fi
           npx supabase db query --remote --yes "select public.configure_reminder_job('${PROJECT_URL%/}/functions/v1', '$CRON_SECRET')"

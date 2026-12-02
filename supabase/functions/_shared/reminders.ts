@@ -1,5 +1,4 @@
 /** Pure office-calendar scheduling shared by the app preview and Edge dispatcher. */
-export const DEMO_RECIPIENT = "revisa@rpi.edu";
 export type ReminderStage = "notice_30" | "notice_14" | "notice_3" | "overdue";
 export interface ReminderDeadline {
   id: string; project_id: string; label: string; due_date: string; notice_offsets: number[];
@@ -64,7 +63,7 @@ function longDate(value: string): string {
 }
 export function buildReminderPreviews(input: {
   deadlines: ReminderDeadline[]; projects: ReminderProject[]; staff: ReminderStaff[];
-  recipients: ReminderRecipient[]; now?: Date; from?: string; appUrl?: string; mode?: "preview" | "demo" | "live";
+  recipients: ReminderRecipient[]; now?: Date; from?: string; appUrl?: string;
 }): ReminderPreview[] {
   const result: ReminderPreview[] = [];
   const now = input.now ?? new Date();
@@ -78,18 +77,23 @@ export function buildReminderPreviews(input: {
     for (const r of input.recipients.filter((r) => r.deadline_id === deadline.id)) {
       const staff = input.staff.find((s) => s.id === r.staff_id);
       if (!staff?.is_active || !staff.email || !validEmail(staff.email.trim())) continue;
-      const to = input.mode === "live" ? staff.email.trim().toLowerCase() : DEMO_RECIPIENT;
+      const to = staff.email.trim().toLowerCase();
       groups.set(to, [...(groups.get(to) ?? []), staff.id]);
     }
     const link = projectLink(input.appUrl, project.id);
     const status = dueStatus(occurrence.days_until_due);
     const lines = ["Complyete deadline reminder", `Deadline: ${deadline.label}`, `${status} (${longDate(deadline.due_date)})`, `Project: ${project.title}`,
       ...(project.property_address && project.property_address !== project.title ? [`Property: ${project.property_address}`] : []),
-      "To stop these reminders, open the project in Complyete and click Mark done on this deadline.", ...(link ? [`Open project: ${link}`] : []), ...(input.mode === "live" ? [] : ["Demonstration delivery: redirected to revisa@rpi.edu."])];
+      "To stop these reminders, open the project in Complyete and click Mark done on this deadline.", ...(link ? [`Open project: ${link}`] : [])];
     for (const [to, staffIds] of groups) {
       const payload = { from, to, subject: `Complyete reminder: ${deadline.label}, ${status.toLowerCase()}`.replace(/[\r\n]/g, " "), text: lines.join("\n"), html: lines.map((line) => `<p>${escapeHtml(line)}</p>`).join("") };
       result.push({ ...occurrence, deadline_id: deadline.id, deadline_revision: deadline.revision, recipient_email: to, recipient_staff_ids: [...new Set(staffIds)].sort(), payload });
     }
   }
   return result;
+}
+/** Before switchover: the same email, sent to one tester and saying who it was meant for. */
+export function sendToTester(payload: EmailPayload, tester: string): EmailPayload {
+  const note = `Test copy. After switchover this goes to ${payload.to}.`;
+  return { ...payload, to: tester, text: `${note}\n${payload.text}`, html: `<p>${escapeHtml(note)}</p>${payload.html}` };
 }
