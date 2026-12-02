@@ -3,6 +3,7 @@ import { Phone } from 'lucide-react';
 import { getWorkspaceData } from '@/lib/features/workspace';
 import { createCallAction } from '@/app/actions/records';
 import { CallFields } from '@/components/call-fields';
+import { CallItem } from '@/components/call-item';
 import { FormDialog } from '@/components/form-dialog';
 import { PageHeader } from '@/components/page-header';
 import { Section } from '@/components/section';
@@ -10,11 +11,12 @@ import { TaskRow } from '@/components/task-row';
 import { ErrorNotice } from '@/components/error-notice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { addDays, formatDateTime, formatDay, officeToday } from '@/lib/format';
+import { callOptions } from '@/lib/call-options';
+import { addDays, formatDay, officeToday } from '@/lib/format';
 
 // Home is a to-do list: what's due this week, deadlines coming up, and the latest calls.
 export default async function Home() {
-  const data = await getWorkspaceData({ sections: ['tasks', 'taskStaff', 'projects', 'deadlines', 'calls', 'clients', 'staff'] });
+  const data = await getWorkspaceData({ sections: ['tasks', 'taskStaff', 'projects', 'deadlines', 'calls', 'callUpdates', 'clients', 'staff'] });
   const today = officeToday();
   const projects = new Map(data.projects.filter((project) => !project.archived_at).map((project) => [project.id, project]));
   const projectLabel = (id: string) => {
@@ -29,6 +31,8 @@ export default async function Home() {
     .filter((deadline) => !deadline.archived_at && !deadline.satisfied_at && projects.has(deadline.project_id) && deadline.due_date <= addDays(today, 30))
     .sort((a, b) => a.due_date.localeCompare(b.due_date));
   const calls = data.calls.filter((call) => !call.deleted_at).slice(0, 5);
+  const clients = new Map(data.clients.map((client) => [client.id, client]));
+  const staffNames = Object.fromEntries(data.staff.map((member) => [member.id, member.display_name]));
   const heading = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' }).format(new Date(`${today}T00:00:00Z`));
 
   return (
@@ -80,27 +84,22 @@ export default async function Home() {
           title="Recent calls"
           actions={
             <FormDialog trigger={<Button variant="outline" size="sm"><Phone />Log call</Button>} title="Log a call" action={createCallAction} label="Save call">
-              <CallFields
-                clients={data.clients.filter((client) => !client.archived_at).map((client) => ({ value: String(client.id), label: client.name }))}
-                projects={[...projects.values()].map((project) => ({ value: project.id, label: [project.project_number, project.title].filter(Boolean).join(' · ') }))}
-              />
+              <CallFields {...callOptions(data.clients, data.projects)} />
             </FormDialog>
           }
         >
           {calls.length ? (
             <ul className="divide-y">
-              {calls.map((call) => {
-                const regarding = call.regarding ?? (call.project_id ? projects.get(call.project_id)?.title : undefined);
-                return (
-                  <li key={call.id} className="grid gap-0.5 px-4 py-2.5 text-sm">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="font-medium">{call.caller_name}</span>
-                      <span className="shrink-0 text-xs text-muted-foreground">{formatDateTime(call.called_at)}</span>
-                    </div>
-                    <p className="line-clamp-1 text-muted-foreground">{regarding ? `Re: ${regarding} · ` : ''}{call.summary}</p>
-                  </li>
-                );
-              })}
+              {calls.map((call) => (
+                <CallItem
+                  key={call.id}
+                  call={call}
+                  updates={data.callUpdates.filter((update) => update.call_log_id === call.id)}
+                  client={call.client_id ? clients.get(call.client_id) : undefined}
+                  project={call.project_id ? projects.get(call.project_id) : undefined}
+                  staffNames={staffNames}
+                />
+              ))}
             </ul>
           ) : (
             <p className="p-4 text-sm text-muted-foreground">No calls logged yet.</p>

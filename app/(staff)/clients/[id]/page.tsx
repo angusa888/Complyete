@@ -1,28 +1,31 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { Pencil, Plus } from 'lucide-react';
+import { Pencil, Phone, Plus } from 'lucide-react';
 import { getWorkspaceData } from '@/lib/features/workspace';
-import { archiveClientAction, createProjectAction, restoreClientAction, updateClientAction } from '@/app/actions/records';
+import { archiveClientAction, createCallAction, createProjectAction, restoreClientAction, updateClientAction } from '@/app/actions/records';
 import { PageHeader } from '@/components/page-header';
 import { FormDialog } from '@/components/form-dialog';
 import { MoreMenu } from '@/components/more-menu';
+import { CallFields } from '@/components/call-fields';
+import { CallItem } from '@/components/call-item';
 import { ClientFields } from '@/components/client-fields';
 import { ProjectFields } from '@/components/project-fields';
 import { Section } from '@/components/section';
 import { ErrorNotice } from '@/components/error-notice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { formatDate } from '@/lib/format';
+import { callOptions } from '@/lib/call-options';
 
 export default async function ClientPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const data = await getWorkspaceData({ sections: ['clients', 'projects', 'calls', 'staff'] });
+  const data = await getWorkspaceData({ sections: ['clients', 'projects', 'calls', 'callUpdates', 'staff'] });
   if (data.error) return <ErrorNotice error={data.error} />;
   const client = data.clients.find((row) => String(row.id) === id);
   if (!client) notFound();
 
   const projects = data.projects.filter((project) => project.client_id === client.id);
   const calls = data.calls.filter((call) => call.client_id === client.id && !call.deleted_at);
+  const staffNames = Object.fromEntries(data.staff.map((member) => [member.id, member.display_name]));
   const details: [string, React.ReactNode][] = [
     ['Phone', client.phone && <a href={`tel:${client.phone}`} className="hover:underline">{client.phone}</a>],
     ['Cell phone', client.cell_phone && <a href={`tel:${client.cell_phone}`} className="hover:underline">{client.cell_phone}</a>],
@@ -109,17 +112,26 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
             )}
           </Section>
 
-          <Section title="Calls" count={calls.length}>
+          <Section
+            title="Calls"
+            count={calls.length}
+            actions={!client.archived_at && (
+              <FormDialog trigger={<Button variant="outline" size="sm"><Phone />Log call</Button>} title="Log a call" action={createCallAction} label="Save call">
+                <CallFields {...callOptions([client], projects)} clientId={String(client.id)} />
+              </FormDialog>
+            )}
+          >
             {calls.length ? (
               <ul className="divide-y">
                 {calls.map((call) => (
-                  <li key={call.id} className="grid gap-0.5 px-4 py-3 text-sm">
-                    <div className="flex justify-between gap-3">
-                      <span className="font-medium">{call.caller_name}</span>
-                      <span className="shrink-0 text-xs text-muted-foreground">{formatDate(call.called_at)}</span>
-                    </div>
-                    <p className="line-clamp-2 text-muted-foreground">{call.summary}</p>
-                  </li>
+                  <CallItem
+                    key={call.id}
+                    call={call}
+                    updates={data.callUpdates.filter((update) => update.call_log_id === call.id)}
+                    client={client}
+                    project={projects.find((project) => project.id === call.project_id)}
+                    staffNames={staffNames}
+                  />
                 ))}
               </ul>
             ) : (
