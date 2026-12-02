@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { buildReminderPreviews, type ReminderDeadline, type ReminderProject, type ReminderRecipient, type ReminderStaff } from "@/supabase/functions/_shared/reminders";
 import { getActiveStaff } from "@/lib/supabase/auth";
-import type { Tables } from "@/lib/database.types";
 import { safeActionError, STAFF_REQUIRED_MESSAGE, type ActionState } from "@/lib/features/shared";
 import { dateSchema, formStringList, formText, uuidSchema } from "@/lib/features/validation";
 
@@ -15,7 +14,6 @@ const offsetsSchema = z.array(z.number().int().min(0).max(366)).length(3).refine
 );
 const emailSchema = z.string().trim().email().max(254);
 type StaffContext = NonNullable<Awaited<ReturnType<typeof getActiveStaff>>>;
-type DeadlineRow = Tables<"deadlines">;
 
 class UserInputError extends Error {}
 
@@ -96,34 +94,6 @@ async function syncRecipients(context: StaffContext, deadlineId: string, desired
   }
 }
 
-async function ensureDeadlineRequirement(
-  context: StaffContext,
-  deadline: Pick<DeadlineRow, "id" | "project_id" | "kind" | "label">,
-) {
-  const category = deadline.kind === "permit" ? "Permits" : "Compliance docs";
-  const { data: existing, error: listError } = await context.supabase
-    .from("document_requirements").select("id,requires_signed").eq("deadline_id", deadline.id).eq("is_required", true);
-  if (listError) throw listError;
-  if (!existing?.length) {
-    const { error } = await context.supabase.from("document_requirements").insert({
-      project_id: deadline.project_id,
-      deadline_id: deadline.id,
-      label: `${deadline.label} — signed paperwork`,
-      category,
-      is_required: true,
-      requires_signed: true,
-    });
-    if (error) throw error;
-    return;
-  }
-  const missingSignedEvidence = existing.filter((requirement) => !requirement.requires_signed).map((requirement) => requirement.id);
-  if (missingSignedEvidence.length) {
-    const { error } = await context.supabase.from("document_requirements").update({ requires_signed: true })
-      .eq("deadline_id", deadline.id).in("id", missingSignedEvidence);
-    if (error) throw error;
-  }
-}
-
 export async function saveDeadlineAction(_previous: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async (context) => {
     const idRaw = formText(form, "id");
@@ -161,17 +131,16 @@ export async function saveDeadlineAction(_previous: ActionState, form: FormData)
     }
 
     try {
-      await ensureDeadlineRequirement(context, { id: deadlineId!, project_id: projectId, kind, label });
       if (recipientIds !== undefined) await syncRecipients(context, deadlineId!, recipientIds);
     } catch (error) {
       if (!id && deadlineId) {
-        // A newly created deadline must not remain active without its required paperwork record.
+        // A new deadline nobody would be reminded about is archived rather than left half-made.
         await context.supabase.from("deadlines").update({ archived_at: new Date().toISOString() }).eq("id", deadlineId);
       }
       throw error;
     }
 
-    return { success: id ? "Deadline updated." : "Deadline created with its own signed-document requirement.", paths: ["/projects", path] };
+    return { success: id ? "Deadline updated." : "Deadline added. Reminders go to the people you picked.", paths: ["/", "/projects", path] };
   });
 }
 
@@ -190,21 +159,34 @@ export async function verifyRequirementAction(_previous: ActionState, form: Form
     });
     if (error) throw error;
 
-    let success = "Signed-document requirement verified.";
+    let success = "Signed paperwork verified.";
     if (requirement.deadline_id) {
+      // Older deadlines can still require paperwork. Once all of it is verified, the deadline is done.
       const { data: required, error: requirementsError } = await context.supabase.from("document_requirements")
         .select("verified_version_id").eq("deadline_id", requirement.deadline_id).eq("is_required", true);
       if (requirementsError) throw requirementsError;
-      if (!required?.length) throw new UserInputError("This deadline has no required paperwork configured.");
-      if (required.every((item) => item.verified_version_id)) {
+      if (required?.length && required.every((item) => item.verified_version_id)) {
         const { error: satisfyError } = await context.supabase.rpc("satisfy_deadline", { p_deadline_id: requirement.deadline_id });
         if (satisfyError) throw satisfyError;
-        success = "Signed-document requirement verified; this deadline is satisfied.";
-      } else {
-        success = "Signed-document requirement verified; the deadline stays open until all required paperwork is verified.";
+        success = "Signed paperwork verified. Its deadline is marked done.";
       }
     }
-    return { success, paths: ["/projects", `/projects/${requirement.project_id}`] };
+    return { success, paths: ["/", "/projects", `/projects/${requirement.project_id}`] };
+  });
+}
+
+// Marking a deadline done stops its reminders. Reopen it to start them again.
+export async function markDeadlineDoneAction(_previous: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async (context) => {
+    const id = uuidSchema.parse(formText(form, "id"));
+    const { data: deadline, error: lookupError } = await context.supabase.from("deadlines")
+      .select("id,project_id,label,satisfied_at,archived_at").eq("id", id).maybeSingle();
+    if (lookupError) throw lookupError;
+    if (!deadline || deadline.archived_at) throw new UserInputError("Deadline not found or archived.");
+    if (deadline.satisfied_at) throw new UserInputError("This deadline is already marked done.");
+    const { error } = await context.supabase.rpc("satisfy_deadline", { p_deadline_id: id });
+    if (error) throw error;
+    return { success: `Marked “${deadline.label}” done. Its reminders have stopped.`, paths: ["/", "/projects", `/projects/${deadline.project_id}`] };
   });
 }
 
@@ -219,7 +201,7 @@ export async function reopenDeadlineAction(_previous: ActionState, form: FormDat
     const { error } = await context.supabase.from("deadlines").update({ satisfied_at: null }).eq("id", id);
     if (error) throw error;
     // The database guard clears satisfied_by and the audit trigger records who reopened it.
-    return { success: "Deadline reopened. Existing document evidence remains on record.", paths: ["/projects", `/projects/${deadline.project_id}`] };
+    return { success: "Deadline reopened. Its reminders start again.", paths: ["/", "/projects", `/projects/${deadline.project_id}`] };
   });
 }
 
@@ -260,9 +242,8 @@ export async function previewRemindersAction(_previous: ActionState, form: FormD
       staff: (staffRows ?? []) as ReminderStaff[],
       recipients: (recipientRows ?? []) as ReminderRecipient[],
       now: new Date(),
-      from: process.env.REMINDER_FROM || "Complyete <onboarding@resend.dev>",
+      from: process.env.REMINDER_FROM || "East-SouthEast <noreply@ese-llc.com>",
       appUrl: safeHttpsAppUrl(process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL),
-      mode: "demo",
     });
     return {
       success: previews.length ? "Reminder preview ready. No email was queued or sent." : "No reminder is currently due to preview. No email was queued or sent.",

@@ -1,13 +1,22 @@
 #!/usr/bin/env node
-/** Offline, resumable importer. Dry run is default; no network without --apply. */
-import { readFile } from 'node:fs/promises';
-import { resolve, basename } from 'node:path';
+/**
+ * Offline, resumable importer. Dry run is default; no network without --apply.
+ * --sql writes the whole import as one SQL transaction (.env.import-tracker.sql, Git-ignored) for
+ * `supabase db query -f`, so the hosted project needs only your Supabase CLI login, no service key.
+ * --sql --sample=10 writes just 10 open jobs (.env.import-tracker.sample.sql) for a demo. Running the
+ * full file later adds the rest and skips the jobs the sample already brought in.
+ */
+import { readFile, writeFile } from 'node:fs/promises';
+import { resolve, basename, dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 const args = process.argv.slice(2);
 const filename = args.find((arg) => !arg.startsWith('--'));
-if (!filename || args.some((arg) => arg.startsWith('--') && arg !== '--apply')) {
-  throw new Error('Usage: node scripts/import_tracker.mjs .env.import-tracker.local [--apply]');
+const sampleArg = args.find((arg) => arg.startsWith('--sample='));
+const sample = sampleArg ? Number(sampleArg.slice('--sample='.length)) : null;
+if (!filename || args.some((arg) => arg.startsWith('--') && !['--apply', '--sql'].includes(arg) && arg !== sampleArg) || (args.includes('--apply') && args.includes('--sql'))
+  || (sampleArg && (!args.includes('--sql') || !Number.isInteger(sample) || sample < 1 || sample > 50))) {
+  throw new Error('Usage: node scripts/import_tracker.mjs .env.import-tracker.local [--apply | --sql [--sample=10]]');
 }
 const path = resolve(filename);
 if (!basename(path).startsWith('.env')) throw new Error('Use a Git-ignored .env* import payload');
@@ -28,7 +37,56 @@ for (const row of payload.rows) {
   }
 }
 if (Object.entries(expected).some(([sheet, count]) => counts[sheet] !== count)) throw new Error('Tracker sheet totals changed');
-if (!args.includes('--apply')) {
+// A few open jobs for a demo: one stage at a time so each stage shows up, most recent first.
+function pickSample(rows, size) {
+  const latest = (row) => ['meeting_date', 'filed_date', 'proposal_accepted_date', 'proposal_sent_date', 'first_contact_date']
+    .map((key) => row.mapped_values[key] ?? '').sort().at(-1);
+  const stages = new Map();
+  for (const row of rows) {
+    const values = row.mapped_values;
+    if (values.historical_completed_unverified || !values.client_name?.trim() || !values.title?.trim()) continue;
+    const stage = values.original_status?.trim() || 'Waiting';
+    if (!stages.has(stage)) stages.set(stage, []);
+    stages.get(stage).push(row);
+  }
+  for (const group of stages.values()) group.sort((a, b) => latest(b).localeCompare(latest(a)));
+  const picked = [];
+  while (picked.length < size && [...stages.values()].some((group) => group.length)) {
+    for (const group of stages.values()) if (group.length && picked.length < size) picked.push(group.shift());
+  }
+  return picked;
+}
+if (args.includes('--sql')) {
+  const rows = sample ? pickSample(payload.rows, sample) : payload.rows;
+  const json = JSON.stringify(rows);
+  const summary = JSON.stringify(payload.summary);
+  const tag = '$tracker_rows$';
+  if ([tag, '$import$'].some((quote) => json.includes(quote) || summary.includes(quote))) throw new Error('Payload contains the SQL quote tag');
+  const sha = payload.workbook_sha256;
+  const literal = (value) => `'${String(value).replaceAll("'", "''")}'`;
+  // One statement (a DO block), since `supabase db query` runs a single statement. It's all or nothing.
+  const sql = `-- Thadd's tracker, ${payload.filename}${sample ? `, a sample of ${rows.length} open jobs` : ''}. All or nothing; safe to run again (rows already imported are skipped).
+do $import$
+declare rid uuid; n integer; begin
+ insert into public.import_runs(workbook_sha256,filename,expected_rows,summary)
+  values('${sha}',${literal(payload.filename)},557,${tag}${summary}${tag}::jsonb)
+  on conflict (workbook_sha256) do nothing;
+ select id into rid from public.import_runs where workbook_sha256='${sha}';
+ perform public.import_tracker_row(rid,x.row)
+  from jsonb_array_elements(${tag}${json}${tag}::jsonb) with ordinality as x(row,n) order by x.n;
+ select count(distinct project_id) into n from public.import_rows where import_run_id=rid;
+ if n<${rows.length} then raise exception 'Expected at least ${rows.length} imported projects, found %', n; end if;
+ -- The run is complete once every tracker row is in, whether that took one pass or a sample first.
+ if n=557 then update public.import_runs set state='completed',imported_rows=557,completed_at=coalesce(completed_at,now()) where id=rid; end if;
+end $import$;
+`;
+  const output = join(dirname(path), sample ? '.env.import-tracker.sample.sql' : '.env.import-tracker.sql');
+  try { execFileSync('git', ['check-ignore', '--quiet', '--no-index', output], { stdio: 'ignore' }); }
+  catch { throw new Error('SQL output must be Git-ignored'); }
+  await writeFile(output, sql, 'utf8');
+  console.log(JSON.stringify({ mode: sample ? 'sql-sample' : 'sql', output: basename(output), rows: rows.length, bytes: Buffer.byteLength(sql),
+    ...(sample ? { jobs: rows.map((row) => `${row.mapped_values.office_prefix ?? ''}${row.mapped_values.project_number ?? '(no number)'} · ${row.mapped_values.original_status ?? 'Waiting'}`) } : { sheet_counts: counts }) }, null, 2));
+} else if (!args.includes('--apply')) {
   console.log(JSON.stringify({ mode: 'dry-run', rows: payload.rows.length, sheet_counts: counts, workbook_sha256: payload.workbook_sha256, flag_counts: payload.summary.flag_counts }, null, 2));
 } else {
   const url = process.env.SUPABASE_URL;

@@ -1,28 +1,40 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { Pencil, Plus } from 'lucide-react';
+import { Pencil, Phone, Plus } from 'lucide-react';
 import { getWorkspaceData } from '@/lib/features/workspace';
-import { archiveClientAction, createProjectAction, restoreClientAction, updateClientAction } from '@/app/actions/records';
+import { archiveClientAction, createCallAction, createProjectAction, restoreClientAction, updateClientAction } from '@/app/actions/records';
 import { PageHeader } from '@/components/page-header';
 import { FormDialog } from '@/components/form-dialog';
 import { MoreMenu } from '@/components/more-menu';
+import { AddTaskDialog } from '@/components/add-task-dialog';
+import { CallFields } from '@/components/call-fields';
+import { CallItem } from '@/components/call-item';
 import { ClientFields } from '@/components/client-fields';
 import { ProjectFields } from '@/components/project-fields';
 import { Section } from '@/components/section';
+import { TaskRow } from '@/components/task-row';
 import { ErrorNotice } from '@/components/error-notice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { formatDate } from '@/lib/format';
+import { callOptions } from '@/lib/call-options';
+import { projectLabel, projectNumber } from '@/lib/format';
 
 export default async function ClientPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const data = await getWorkspaceData({ sections: ['clients', 'projects', 'calls', 'staff'] });
+  const data = await getWorkspaceData({ sections: ['clients', 'projects', 'calls', 'callUpdates', 'tasks', 'taskStaff', 'staff'] });
   if (data.error) return <ErrorNotice error={data.error} />;
   const client = data.clients.find((row) => String(row.id) === id);
   if (!client) notFound();
 
   const projects = data.projects.filter((project) => project.client_id === client.id);
   const calls = data.calls.filter((call) => call.client_id === client.id && !call.deleted_at);
+  const staffNames = Object.fromEntries(data.staff.map((member) => [member.id, member.display_name]));
+  const staff = data.staff.filter((member) => member.is_active).map((member) => ({ value: member.id, label: member.display_name }));
+  const openProjects = projects.filter((project) => !project.archived_at);
+  // Open work across all of this client's projects, soonest first.
+  const tasks = data.tasks
+    .filter((task) => !task.archived_at && task.status !== 'Completed' && openProjects.some((project) => project.id === task.project_id))
+    .sort((a, b) => (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999'));
   const details: [string, React.ReactNode][] = [
     ['Phone', client.phone && <a href={`tel:${client.phone}`} className="hover:underline">{client.phone}</a>],
     ['Cell phone', client.cell_phone && <a href={`tel:${client.cell_phone}`} className="hover:underline">{client.cell_phone}</a>],
@@ -84,7 +96,7 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
                 <ProjectFields
                   clients={[{ value: String(client.id), label: client.name }]}
                   clientId={String(client.id)}
-                  staff={data.staff.filter((member) => member.is_active).map((member) => ({ value: member.id, label: member.display_name }))}
+                  staff={staff}
                 />
               </FormDialog>
             )}
@@ -92,15 +104,15 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
             {projects.length ? (
               <ul className="divide-y">
                 {projects.map((project) => (
-                  <li key={project.id} className="flex items-center gap-3 px-4 py-3 text-sm">
-                    <span className="w-28 shrink-0 text-muted-foreground">
-                      {[project.office_prefix, project.project_number].filter(Boolean).join('') || '—'}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <Link href={`/projects/${project.id}`} className="font-medium hover:underline">{project.title}</Link>
-                      {project.property_address && <div className="truncate text-xs text-muted-foreground">{project.property_address}</div>}
-                    </div>
-                    {project.archived_at ? <Badge variant="outline">Archived</Badge> : <Badge variant="secondary">{project.status}</Badge>}
+                  <li key={project.id}>
+                    <Link href={`/projects/${project.id}`} className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-muted/50">
+                      <span className="w-28 shrink-0 text-muted-foreground">{projectNumber(project) || '—'}</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="font-medium">{project.title}</div>
+                        {project.property_address && project.property_address !== project.title && <div className="truncate text-xs text-muted-foreground">{project.property_address}</div>}
+                      </div>
+                      {project.archived_at ? <Badge variant="outline">Archived</Badge> : <Badge variant="secondary">{project.status}</Badge>}
+                    </Link>
                   </li>
                 ))}
               </ul>
@@ -109,17 +121,53 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
             )}
           </Section>
 
-          <Section title="Calls" count={calls.length}>
+          <Section
+            title="Open tasks"
+            count={tasks.length}
+            actions={openProjects.length > 0 && (
+              <AddTaskDialog staff={staff} projects={openProjects.map((project) => ({ value: project.id, label: projectLabel(project) }))} />
+            )}
+          >
+            {tasks.length ? (
+              <ul className="divide-y">
+                {tasks.map((task) => {
+                  const project = openProjects.find((row) => row.id === task.project_id)!;
+                  return (
+                    <TaskRow
+                      key={task.id}
+                      task={task}
+                      staff={staff}
+                      assigned={data.taskStaff.filter((link) => link.task_id === task.id).map((link) => link.staff_id)}
+                      project={{ id: project.id, title: projectNumber(project) || project.title }}
+                    />
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="p-4 text-sm text-muted-foreground">{openProjects.length ? 'Nothing open for this client.' : 'Tasks belong to a project. Add a project first.'}</p>
+            )}
+          </Section>
+
+          <Section
+            title="Calls"
+            count={calls.length}
+            actions={!client.archived_at && (
+              <FormDialog trigger={<Button variant="outline" size="sm"><Phone />Log call</Button>} title="Log a call" action={createCallAction} label="Save call">
+                <CallFields {...callOptions([client], projects)} clientId={String(client.id)} />
+              </FormDialog>
+            )}
+          >
             {calls.length ? (
               <ul className="divide-y">
                 {calls.map((call) => (
-                  <li key={call.id} className="grid gap-0.5 px-4 py-3 text-sm">
-                    <div className="flex justify-between gap-3">
-                      <span className="font-medium">{call.caller_name}</span>
-                      <span className="shrink-0 text-xs text-muted-foreground">{formatDate(call.called_at)}</span>
-                    </div>
-                    <p className="line-clamp-2 text-muted-foreground">{call.summary}</p>
-                  </li>
+                  <CallItem
+                    key={call.id}
+                    call={call}
+                    updates={data.callUpdates.filter((update) => update.call_log_id === call.id)}
+                    client={client}
+                    project={projects.find((project) => project.id === call.project_id)}
+                    staffNames={staffNames}
+                  />
                 ))}
               </ul>
             ) : (

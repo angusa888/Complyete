@@ -223,7 +223,12 @@ export function PresetSelection({ presets }: { presets: { id: string; name: stri
       <Label htmlFor={id}>Preset<span className="-ml-1 text-destructive" aria-hidden="true">*</span></Label>
       <select data-slot="native-select" id={id} name="preset_id" required value={presetId} className={selectClass} onChange={(event) => setPresetId(event.target.value)}>
         <option value="">Select…</option>
-        {presets.map((preset) => <option key={preset.id} value={preset.id}>{capitalized(preset.type)}: {preset.name}</option>)}
+        <optgroup label="Groups (a whole list of tasks)">
+          {presets.filter((preset) => preset.type === 'group').map((preset) => <option key={preset.id} value={preset.id}>{capitalized(preset.name)}</option>)}
+        </optgroup>
+        <optgroup label="Single tasks">
+          {presets.filter((preset) => preset.type === 'task').map((preset) => <option key={preset.id} value={preset.id}>{capitalized(preset.name)}</option>)}
+        </optgroup>
       </select>
     </div>
     <input type="hidden" name="preset_type" value={selected?.type ?? ''} />

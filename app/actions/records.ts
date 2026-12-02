@@ -375,10 +375,10 @@ export async function addCallUpdateAction(_previous: ActionState, form: FormData
     const body = requiredText(form, 'body', 5000);
     const { data: call, error: lookupError } = await supabase.from('call_logs').select('id,deleted_at').eq('id', callId).maybeSingle();
     if (lookupError) throw lookupError;
-    if (!call || call.deleted_at) throw new UserInputError('Follow-ups can only be added to an active call.');
+    if (!call || call.deleted_at) throw new UserInputError('Notes can only be added to a call that hasn’t been deleted.');
     const { error } = await supabase.from('call_updates').insert({ call_log_id: callId, body, author_id: staff.id });
     if (error) throw error;
-  }, 'Follow-up added.', ['/calls']);
+  }, 'Note added.', ['/', '/calls', '/clients']);
 }
 
 export async function deleteCallAction(_previous: ActionState, form: FormData): Promise<ActionState> {
@@ -388,7 +388,7 @@ export async function deleteCallAction(_previous: ActionState, form: FormData): 
       .eq('id', id).is('deleted_at', null).select('id').maybeSingle();
     if (error) throw error;
     if (!data) throw new UserInputError('Call not found or already deleted.');
-  }, 'Call deleted; its original conversation and follow-ups are retained.', ['/calls']);
+  }, 'Call deleted. It and its notes stay on record, marked as deleted.', ['/', '/calls', '/clients']);
 }
 
 export async function deleteCallUpdateAction(_previous: ActionState, form: FormData): Promise<ActionState> {
@@ -397,8 +397,8 @@ export async function deleteCallUpdateAction(_previous: ActionState, form: FormD
     const { data, error } = await supabase.from('call_updates').update({ deleted_at: new Date().toISOString(), deleted_by: staff.id })
       .eq('id', id).is('deleted_at', null).select('id,call_log_id').maybeSingle();
     if (error) throw error;
-    if (!data) throw new UserInputError('Follow-up not found or already deleted.');
-  }, 'Follow-up deleted; its history is retained.', ['/calls']);
+    if (!data) throw new UserInputError('Note not found or already deleted.');
+  }, 'Note deleted. It stays on record, marked as deleted.', ['/', '/calls', '/clients']);
 }
 
 export async function createTaskAction(_previous: ActionState, form: FormData): Promise<ActionState> {

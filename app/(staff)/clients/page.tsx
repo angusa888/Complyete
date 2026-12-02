@@ -23,6 +23,7 @@ export default async function ClientsPage() {
       clientNumber: client.office_client_number,
       projects: data.projects.filter((project) => project.client_id === client.id && !project.archived_at).length,
       lastCall: lastCall ? formatDate(lastCall.called_at) : null,
+      lastCallAt: lastCall?.called_at ?? null,
       archived: !!client.archived_at,
     };
   });

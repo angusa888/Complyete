@@ -35,7 +35,7 @@ await db.exec(`
  grant select on public.clients to anon;
  create policy "anyone can read clients for now" on public.clients for select to anon using(true);
 `);
-for (const filename of ['001_schema.sql','002_security.sql','003_workflows.sql','004_reminders.sql','005_reminder_reopen_revision.sql','006_project_stages.sql','007_call_regarding.sql','008_staff_access.sql']) {
+for (const filename of ['001_schema.sql','002_security.sql','003_workflows.sql','004_reminders.sql','005_reminder_reopen_revision.sql','006_project_stages.sql','007_call_regarding.sql','008_staff_access.sql','009_deadline_mark_done.sql','010_reminder_schedule.sql','011_tracker_import_stages.sql']) {
   const sql = (await readFile(resolve(root, 'supabase/migrations', filename), 'utf8')).replace(/create extension if not exists pgcrypto;/i, '-- PGlite uses the built-in gen_random_uuid().');
   try { await db.exec(sql); console.log(`APPLIED ${filename}`); }
   catch (error) { console.error(`FAILED ${filename}: ${error.message}`); throw error; }
@@ -103,7 +103,15 @@ await role('authenticated', user, async () => {
  requirement = await one('select id from document_requirements where project_id=$1',[project.id]);
  deadline = await one('insert into deadlines(project_id,kind,label,due_date) values($1,$2,$3,$4) returning id,revision',[project.id,'permit','Permit validation','2026-12-18']);
  await q('insert into document_requirements(project_id,deadline_id,label) values($1,$2,$3)',[project.id,deadline.id,'Signed permit']);
- await denied('select satisfy_deadline($1)',[deadline.id],/paperwork/);
+ await check('a deadline can be marked done without paperwork, and reopened', async () => {
+  await q('select satisfy_deadline($1)',[deadline.id]);
+  const done = await one('select satisfied_at,satisfied_by from deadlines where id=$1',[deadline.id]);
+  assert.ok(done.satisfied_at); assert.equal(done.satisfied_by,staff.id);
+  await q("update deadlines set label='Permit validation (edited)' where id=$1",[deadline.id]);
+  assert.deepEqual(await one('select satisfied_at,satisfied_by from deadlines where id=$1',[deadline.id]),done);
+  await q('update deadlines set satisfied_at=null where id=$1',[deadline.id]);
+  assert.equal((await one('select satisfied_by from deadlines where id=$1',[deadline.id])).satisfied_by,null);
+ });
  await q('insert into deadline_recipients(deadline_id,staff_id) values($1,$2)',[deadline.id,staff.id]);
  async function prepareUpload(pid) {
   const doc = await one('insert into documents(project_id,title,category) values($1,$2,$3) returning id',[pid,'Signed validation PDF','Proposal']);
@@ -299,6 +307,36 @@ await check('only admins change staff access, never their own, and only for invi
  await role('anon', null, () => denied('select set_staff_access($1,false,false)',[other.id],/permission denied/));
  await role('service_role', null, () => q('update staff set is_admin=false where id=$1',[staff.id]));
 });
+await check('tracker import brings finished jobs in as Completed with their prefix, and only the import may',async()=>{
+ const row=(sheet,n,status,historical)=>({source_sheet:sheet,source_row:n,source_cells:{},validation_flags:[],mapped_values:{client_name:'Stage check client',title:`Stage check ${n}`,office_prefix:'H-',original_status:status,historical_completed_unverified:historical,staff_names:[]}});
+ const done=await role('service_role',null,async()=>{
+  const run=await one("insert into import_runs(workbook_sha256,filename) values(repeat('a',64),'stage-check.xlsx') returning id");
+  const stale=await one('select import_tracker_row($1,$2) id',[run.id,row('Project Tracker (COMPLETED)',2,'Field',true)]);
+  const inactive=await one('select import_tracker_row($1,$2) id',[run.id,row('Project Tracker (COMPLETED)',3,'Inactive',true)]);
+  const active=await one('select import_tracker_row($1,$2) id',[run.id,row('Project Tracker',2,'Computations',false)]);
+  const closed=await one('select import_tracker_row($1,$2) id',[run.id,row('Project Tracker',3,'Completed',true)]);
+  const unknown=await one('select import_tracker_row($1,$2) id',[run.id,{...row('Project Tracker',4,'Call Thadd',false),mapped_values:{...row('Project Tracker',4,'Call Thadd',false).mapped_values,staff_names:['validation','Newcomer']}}]);
+  // "validation" is the first name of exactly one person on the team, so the job goes to them; "Newcomer" waits to be invited.
+  assert.deepEqual((await q('select s.id=$2 team,s.is_active,s.auth_user_id is null unlinked from project_staff ps join staff s on s.id=ps.staff_id where ps.project_id=$1 order by s.display_name',[unknown.id,staff.id])).map((r)=>[r.team,r.is_active,r.unlinked]),[[false,false,true],[true,true,false]]);
+  const got=async(id)=>one('select status,office_prefix,completed_at,completed_by,historical_completed_unverified h from projects where id=$1',[id]);
+  assert.deepEqual(await got(stale.id),{status:'Completed',office_prefix:'H-',completed_at:null,completed_by:null,h:true});
+  assert.equal((await got(inactive.id)).status,'Inactive');
+  assert.equal((await got(active.id)).status,'Computations');
+  assert.equal((await got(closed.id)).status,'Completed');
+  assert.equal((await got(unknown.id)).status,'Waiting');
+  // The import switches its exception back off, so later statements in the transaction get the normal check.
+  assert.ok(['','off',null].includes((await one("select current_setting('complyete.tracker_import',true) v")).v));
+  return stale.id;
+ });
+ await role('authenticated',user,async()=>{
+  // Editing a historical job keeps it Completed without re-checking paperwork the app never tracked.
+  await q("update projects set notes='Edited after import' where id=$1",[done]);
+  assert.deepEqual(await one('select status,completed_at,historical_completed_unverified h from projects where id=$1',[done]),{status:'Completed',completed_at:null,h:true});
+  // Outside the import, a new project still can't start as Completed, flag or not.
+  const client=await one("select id from clients where name='Stage check client'");
+  await denied("insert into projects(client_id,title,status,historical_completed_unverified) values($1,'Forged','Completed',true)",[client.id],/before completing/);
+ });
+});
 // Optional actual workbook payload test: rows remain in this disposable, in-memory DB only.
 const payloadFile=process.argv[2];
 if(payloadFile) await check('real workbook creates exactly 557 projects, reruns idempotently and preserves malformed raw dates',async()=>role('service_role',null,async()=>{
@@ -312,6 +350,11 @@ if(payloadFile) await check('real workbook creates exactly 557 projects, reruns 
  assert.equal((await one('select count(*)::int n from deadlines where project_id=any($1::uuid[])',[ids])).n,0);
  assert.equal((await one("select count(*)::int n from import_rows where import_run_id=$1 and jsonb_array_length(validation_flags)>0",[run.id])).n>0,true);
  assert.equal((await one('select count(*)::int n from staff where auth_user_id is null and is_active')).n,0);
+ // The COMPLETED sheet's jobs come in Completed (bar Inactive ones), each with its town prefix where the tracker had one.
+ const completedSheet=payload.rows.filter((row)=>row.source_sheet==='Project Tracker (COMPLETED)').length;
+ assert.ok((await one("select count(*)::int n from projects where import_run_id=$1 and status='Completed'",[run.id])).n>=completedSheet-5);
+ assert.equal((await one("select count(*)::int n from projects where import_run_id=$1 and status='Completed' and not historical_completed_unverified",[run.id])).n,0);
+ assert.ok((await one("select count(*)::int n from projects where import_run_id=$1 and office_prefix is not null",[run.id])).n>500);
 }));
 console.log(`Database validation passed: ${checks} checks. Auth/Storage are local stubs; live Supabase remains unverified.`);
 await db.close();

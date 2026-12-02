@@ -34,3 +34,15 @@ export function officeNow() {
 export function addDays(date: string, days: number) {
   return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 }
+
+type ProjectName = { office_prefix: string | null; project_number: string | null; title: string };
+
+// "C-0108-06.0", the way the tracker writes a job number.
+export function projectNumber(project: ProjectName) {
+  return [project.office_prefix, project.project_number].filter(Boolean).join('');
+}
+
+// "C-0108-06.0 · 12 Old Harbor Rd", for dropdowns and mixed lists.
+export function projectLabel(project: ProjectName) {
+  return [projectNumber(project), project.title].filter(Boolean).join(' · ');
+}

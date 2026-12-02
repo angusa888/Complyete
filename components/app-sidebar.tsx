@@ -55,8 +55,8 @@ export function AppSidebar({ name, isAdmin }: { name: string; isAdmin: boolean }
 
   return (
     <>
-      {/* Phones: one scrolling row of links */}
-      <nav ref={phoneNav} className="flex gap-1 overflow-x-auto border-b bg-sidebar p-2 md:hidden" aria-label="Main">
+      {/* Phones and narrow windows: one scrolling row of links, pinned to the top */}
+      <nav ref={phoneNav} className="sticky top-0 z-40 flex gap-1 overflow-x-auto border-b bg-sidebar p-2 md:hidden" aria-label="Main">
         {[...mainLinks, ...settings].map((link) => <NavLink key={link.href} {...link} />)}
         <form action={logoutAction} className="shrink-0">
           <button className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm font-medium text-foreground/80 hover:bg-black/5">

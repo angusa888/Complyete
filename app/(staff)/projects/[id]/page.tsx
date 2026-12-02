@@ -16,10 +16,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { formatDay } from '@/lib/format';
 import { DeadlinesTab } from './deadlines-tab';
 import { DocumentsTab } from './documents-tab';
-import { IntakeTab } from './intake-tab';
+import { ApplyPresetDialog } from './apply-preset-dialog';
+import { IntakeTab, intakeFields } from './intake-tab';
 import { TasksTab } from './tasks-tab';
 
-const tabNames = ['overview', 'tasks', 'documents', 'deadlines', 'intake'];
 // Underlined page tabs, rather than the kit's default pill switcher.
 const listClass = 'h-auto w-full justify-start gap-2 overflow-x-auto rounded-none border-b bg-transparent p-0';
 const triggerClass = 'flex-none rounded-none border-0 border-b-2 border-transparent px-2 pb-2.5 text-muted-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none';
@@ -49,7 +49,7 @@ export default async function ProjectPage({ params, searchParams }: {
       label: 'Complete project',
       action: completeProjectAction,
       fields: { id },
-      confirm: 'This checks that required intake, tasks, signed documents and deadline paperwork are done first.',
+      confirm: 'This checks that required intake, tasks, signed documents and deadlines are done first.',
     }]),
     project.archived_at
       ? { label: 'Restore project', action: restoreProjectAction, fields: { id } }
@@ -66,6 +66,9 @@ export default async function ProjectPage({ params, searchParams }: {
   ];
   const openTasks = tasks.filter((task) => task.status !== 'Completed').length;
   const openDeadlines = deadlines.filter((deadline) => !deadline.satisfied_at).length;
+  // Presets that asked intake questions get a tab for the answers. Most presets ask none.
+  const intake = data.presetApplications.filter((application) => application.project_id === id && intakeFields(application).length > 0);
+  const tabNames = ['overview', 'tasks', 'documents', 'deadlines', ...(intake.length ? ['intake'] : [])];
 
   return (
     <>
@@ -92,7 +95,7 @@ export default async function ProjectPage({ params, searchParams }: {
           <TabsTrigger value="tasks" className={triggerClass}>Tasks{openTasks > 0 && <span className="text-xs text-muted-foreground">{openTasks}</span>}</TabsTrigger>
           <TabsTrigger value="documents" className={triggerClass}>Documents{documents.length > 0 && <span className="text-xs text-muted-foreground">{documents.length}</span>}</TabsTrigger>
           <TabsTrigger value="deadlines" className={triggerClass}>Deadlines{openDeadlines > 0 && <span className="text-xs text-muted-foreground">{openDeadlines}</span>}</TabsTrigger>
-          <TabsTrigger value="intake" className={triggerClass}>Presets and intake</TabsTrigger>
+          {intake.length > 0 && <TabsTrigger value="intake" className={triggerClass}>Intake</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="overview">
@@ -134,7 +137,7 @@ export default async function ProjectPage({ params, searchParams }: {
         </TabsContent>
 
         <TabsContent value="tasks">
-          <TasksTab projectId={id} tasks={tasks} staff={staff} taskStaff={data.taskStaff} canAdd={canAdd} />
+          <TasksTab projectId={id} tasks={tasks} staff={staff} taskStaff={data.taskStaff} canAdd={canAdd} presetButton={<ApplyPresetDialog projectId={id} data={data} />} />
         </TabsContent>
 
         <TabsContent value="documents">
@@ -158,9 +161,11 @@ export default async function ProjectPage({ params, searchParams }: {
           />
         </TabsContent>
 
-        <TabsContent value="intake">
-          <IntakeTab projectId={id} data={data} canAdd={canAdd} />
-        </TabsContent>
+        {intake.length > 0 && (
+          <TabsContent value="intake">
+            <IntakeTab data={data} applied={intake} />
+          </TabsContent>
+        )}
       </Tabs>
     </>
   );

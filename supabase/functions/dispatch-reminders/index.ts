@@ -1,4 +1,4 @@
-import { buildReminderPreviews, calculateReminder, officeClock, DEMO_RECIPIENT, validEmail } from "../_shared/reminders.ts";
+import { buildReminderPreviews, calculateReminder, officeClock, sendToTester, validEmail } from "../_shared/reminders.ts";
 import type { EmailPayload, ReminderDeadline, ReminderProject, ReminderStaff, ReminderRecipient } from "../_shared/reminders.ts";
 import { sendReminderEmail } from "../_shared/email.ts";
 import type { ProviderResult } from "../_shared/email.ts";
@@ -24,9 +24,11 @@ export function createReminderHandler(env: Env, fetcher: typeof fetch = fetch, c
   return async (request: Request): Promise<Response> => {
     if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
     if (!await authorized(request.headers.get("authorization"), env("REMINDER_CRON_SECRET"))) return json({ error: "Unauthorized" }, 401);
-    const mode = env("REMINDER_MODE") ?? "preview";
-    if (!["preview", "demo", "live"].includes(mode)) return json({ error: "Unsupported reminder mode" }, 503);
-    if (mode !== "preview" && (env("REMINDER_DELIVERY_ENABLED") !== "true" || !env("RESEND_API_KEY") || !env("REMINDER_FROM"))) return json({ error: "Delivery remains disabled: configure explicit enablement, API key and sender" }, 503);
+    // Without a Resend key (local dev) the job only lists what it would send.
+    const sends = Boolean(env("RESEND_API_KEY") && env("REMINDER_FROM"));
+    // Until switchover every email goes to this one address. Deleting the secret sends them to the staff picked on each deadline.
+    const tester = env("REMINDER_SEND_ALL_TO")?.trim().toLowerCase() || null;
+    if (tester && !validEmail(tester)) return json({ error: "REMINDER_SEND_ALL_TO is not an email address" }, 503);
     const url = env("SUPABASE_URL"), key = env("SUPABASE_SERVICE_ROLE_KEY");
     if (!url || !key) return json({ error: "Reminder service database configuration missing" }, 503);
     const rest = async <T>(path: string, body?: unknown): Promise<T> => {
@@ -51,7 +53,7 @@ export function createReminderHandler(env: Env, fetcher: typeof fetch = fetch, c
     };
     try {
       const now = clock();
-      if (officeClock(now).hour < 9 && mode !== "preview") return json({ mode, sent: 0, reason: "Before office dispatch time" });
+      if (officeClock(now).hour < 9 && sends) return json({ sent: 0, reason: "Before office dispatch time" });
       const [deadlines, projects, staff] = await Promise.all([
         rows<ReminderDeadline>("deadlines", "id,project_id,label,due_date,notice_offsets,revision,satisfied_at,archived_at", "&satisfied_at=is.null&archived_at=is.null"),
         rows<ReminderProject>("projects", "id,title,property_address"),
@@ -62,8 +64,8 @@ export function createReminderHandler(env: Env, fetcher: typeof fetch = fetch, c
         const page = await rest<ReminderRecipient[]>(`deadline_recipients?select=deadline_id,staff_id&order=deadline_id.asc,staff_id.asc&limit=500&offset=${offset}`);
         recipients.push(...page); if (page.length < 500) break;
       }
-      const previews = buildReminderPreviews({ deadlines, projects, staff, recipients, now, from: env("REMINDER_FROM"), appUrl: env("APP_URL"), mode: mode === "live" ? "live" : "demo" });
-      if (mode === "preview") return json({ mode, sends_enabled: false, previews });
+      const previews = buildReminderPreviews({ deadlines, projects, staff, recipients, now, from: env("REMINDER_FROM"), appUrl: env("APP_URL") });
+      if (!sends) return json({ sends_enabled: false, previews });
       // Bound enqueue cost per invocation. Ordering rotates naturally once recorded deliveries exist.
       // Enqueue every applicable occurrence in bounded pages; each invocation caps new RPC work.
       // Cursor is supplied by cron only if needed; no request payload is trusted for identity/payload.
@@ -78,7 +80,8 @@ export function createReminderHandler(env: Env, fetcher: typeof fetch = fetch, c
         if (++enqueued >= 25) break;
       }
       // Five sequential sends cap provider timeout exposure at 40 seconds per invocation.
-      const claimed = await rpc<Delivery[]>("claim_reminder_deliveries", { p_limit: 5, p_now: now.toISOString() });
+      // The database's own clock, the one that stamped the requests just queued, so they can go out in this same run.
+      const claimed = await rpc<Delivery[]>("claim_reminder_deliveries", { p_limit: 5 });
       let sent = 0, deferred = 0;
       const lastQuota = await rest<Array<{ metadata: Record<string, string | number | boolean> }>>("reminder_attempts?select=metadata&result=eq.quota&order=attempted_at.desc&limit=1");
       const quotaMetadata = lastQuota[0]?.metadata;
@@ -92,15 +95,15 @@ export function createReminderHandler(env: Env, fetcher: typeof fetch = fetch, c
           const liveRecipients = await rest<Array<{ staff_id: string; staff: ReminderStaff | null }>>(`deadline_recipients?deadline_id=eq.${encodeURIComponent(delivery.deadline_id)}&select=staff_id,staff(id,email,is_active)`);
           const live = current[0];
           const occurrence = live ? calculateReminder(live, clock()) : null;
-          const eligible = live && live.revision === delivery.deadline_revision && occurrence?.stage === delivery.stage && occurrence.occurrence_date === delivery.occurrence_date && delivery.recipient_staff_ids.length > 0 && delivery.recipient_staff_ids.every((id) => liveRecipients.some((r) => r.staff_id === id && r.staff?.is_active && r.staff.email && validEmail(r.staff.email.trim()) && (mode === "demo" || r.staff.email.trim().toLowerCase() === delivery.recipient_email)));
-          if (!eligible || (mode === "demo" && delivery.recipient_email !== DEMO_RECIPIENT) || delivery.payload.to !== delivery.recipient_email || Object.keys(delivery.payload).sort().join(",") !== "from,html,subject,text,to") result = { result: "permanent", error: "Deadline, occurrence, recipient or immutable request no longer eligible", metadata: {} };
-          else result = await sendReminderEmail({ payload: delivery.payload, idempotencyKey: delivery.idempotency_key, apiKey: env("RESEND_API_KEY")!, firstAttemptAt: delivery.first_attempt_at, now: clock(), fetcher });
+          const eligible = live && live.revision === delivery.deadline_revision && occurrence?.stage === delivery.stage && occurrence.occurrence_date === delivery.occurrence_date && delivery.recipient_staff_ids.length > 0 && delivery.recipient_staff_ids.every((id) => liveRecipients.some((r) => r.staff_id === id && r.staff?.is_active && r.staff.email && validEmail(r.staff.email.trim()) && r.staff.email.trim().toLowerCase() === delivery.recipient_email));
+          if (!eligible || delivery.payload.to !== delivery.recipient_email || Object.keys(delivery.payload).sort().join(",") !== "from,html,subject,text,to") result = { result: "permanent", error: "Deadline, occurrence, recipient or immutable request no longer eligible", metadata: {} };
+          else result = await sendReminderEmail({ payload: tester ? sendToTester(delivery.payload, tester) : delivery.payload, idempotencyKey: delivery.idempotency_key, apiKey: env("RESEND_API_KEY")!, firstAttemptAt: delivery.first_attempt_at, now: clock(), fetcher });
           if (result.result === "quota") { quota = result; deferred++; }
           if (result.result === "sent") sent++;
         }
         await rpc("record_reminder_result", { p_delivery_id: delivery.id, p_lease_token: delivery.lease_token, p_result: result.result, p_provider_id: result.provider_id ?? null, p_error: result.error ?? null, p_metadata: result.metadata, p_now: clock().toISOString() });
       }
-      return json({ mode, enqueued, claimed: claimed.length, sent, deferred });
+      return json({ to_tester: Boolean(tester), enqueued, claimed: claimed.length, sent, deferred });
     } catch {
       // Never echo provider keys, SQL responses, request payloads, or staff PII to logs/errors.
       return json({ error: "Reminder operation failed; inspect queue and service configuration. Existing leases will recover safely." }, 500);

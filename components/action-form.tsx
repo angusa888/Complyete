@@ -26,7 +26,7 @@ function snapshot(form: HTMLFormElement) {
   return JSON.stringify([...new FormData(form)].map(([key, value]) => [key, typeof value === 'string' ? value : value.name]));
 }
 
-export function ActionForm({ action, children, label = 'Save', confirm, requireChange = true, block = false, onSuccess, onCancel }: {
+export function ActionForm({ action, children, label = 'Save', confirm, requireChange = true, block = false, onSuccess, onCancel, onDirtyChange }: {
   action: Action;
   children: React.ReactNode;
   label?: string;
@@ -35,6 +35,7 @@ export function ActionForm({ action, children, label = 'Save', confirm, requireC
   block?: boolean; // full-width button, for the sign-in card
   onSuccess?: () => void;
   onCancel?: () => void;
+  onDirtyChange?: (dirty: boolean) => void; // tells a dialog there's unsaved typing, so it doesn't close by accident
 }) {
   const csrfToken = useContext(CsrfContext);
   const [state, formAction, pending] = useActionState(action, {});
@@ -66,6 +67,8 @@ export function ActionForm({ action, children, label = 'Save', confirm, requireC
       onSuccess?.();
     }
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => onDirtyChange?.(changed), [changed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Wait a frame so fields that copy their value into a hidden input (intake answers) have updated.
   const check = () => requestAnimationFrame(() => form.current && setChanged(snapshot(form.current) !== saved.current));

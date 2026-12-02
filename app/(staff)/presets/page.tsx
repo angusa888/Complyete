@@ -58,13 +58,13 @@ function PresetRow({ name, details, archived, edit, menu }: {
   menu?: React.ReactNode;
 }) {
   return (
-    <li className={cn('flex items-center gap-3 px-4 py-3', archived && 'opacity-60')}>
+    <div className={cn('flex items-center gap-3 px-4 py-3', archived && 'opacity-60')}>
       <div className="min-w-0 flex-1">
         {edit(<button type="button" className="text-left text-sm font-medium hover:underline">{capitalized(name)}</button>)}
         <div className="text-xs text-muted-foreground">{details.filter(Boolean).join(' · ')}</div>
       </div>
       {archived ? <Badge variant="secondary">Archived</Badge> : menu}
-    </li>
+    </div>
   );
 }
 
@@ -83,11 +83,23 @@ export default async function PresetsPage() {
     }]} />
   );
 
+  const editTask = (task: PresetTask, trigger: React.ReactNode) => (
+    <FormDialog wide trigger={trigger} title="Edit task preset" action={savePresetTaskAction} label="Save changes">
+      <TaskFields task={task} />
+    </FormDialog>
+  );
+  const taskById = new Map(presetTasks.map((task) => [task.id, task]));
+  const inAGroup = new Set(presetGroupItems.map((item) => item.preset_task_id));
+  const singles = presetTasks.filter((task) => !inAGroup.has(task.id));
+
   return (
     <>
-      <PageHeader title="Presets" description="Standard tasks and intake questions to add to projects. Editing a preset doesn’t change projects that already use it." />
+      <PageHeader
+        title="Presets"
+        description="Ready-made task lists for common jobs. On a project’s Tasks tab, Add from preset copies one in. Editing a preset here doesn’t change projects that already used it."
+      />
       <ErrorNotice error={error} />
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6">
         <Section
           title="Preset groups"
           count={presetGroups.filter((group) => !group.archived_at).length}
@@ -102,20 +114,44 @@ export default async function PresetsPage() {
           {presetGroups.length ? (
             <ul className="divide-y">
               {archivedLast(presetGroups).map((group) => {
-                const items = presetGroupItems.filter((item) => item.group_id === group.id);
+                const items = presetGroupItems.filter((item) => item.group_id === group.id).sort((a, b) => a.position - b.position);
+                const steps = items.filter((item) => !item.parent_item_id);
                 return (
-                  <PresetRow
-                    key={group.id}
-                    name={group.name}
-                    archived={!!group.archived_at}
-                    details={[count(items.length, 'task'), questions(group.intake_fields) ? count(questions(group.intake_fields), 'question') : '']}
-                    edit={(trigger) => (
-                      <FormDialog wide trigger={trigger} title="Edit preset group" action={savePresetGroupAction} label="Save changes">
-                        <GroupFields group={group} items={items} tasks={presetTasks} />
-                      </FormDialog>
+                  <li key={group.id}>
+                    <PresetRow
+                      name={group.name}
+                      archived={!!group.archived_at}
+                      details={[count(steps.length, 'step'), count(items.length, 'task'), questions(group.intake_fields) ? count(questions(group.intake_fields), 'question') : '']}
+                      edit={(trigger) => (
+                        <FormDialog wide trigger={trigger} title="Edit preset group" action={savePresetGroupAction} label="Save changes">
+                          <GroupFields group={group} items={items} tasks={presetTasks} />
+                        </FormDialog>
+                      )}
+                      menu={archiveItem(group.id, 'group')}
+                    />
+                    {/* What a project gets when this group is added: each step with its subtasks under it. Click one to edit it. */}
+                    {items.length > 0 && (
+                      <details className="border-t">
+                        <summary className="cursor-pointer px-4 py-2 text-sm text-primary">Show the tasks it adds</summary>
+                        <ol className="grid gap-1 px-4 pb-3 text-sm">
+                          {steps.map((step) => {
+                            const task = taskById.get(step.preset_task_id);
+                            return (
+                              <li key={step.id}>
+                                {task ? editTask(task, <button type="button" className="font-medium hover:underline">{capitalized(task.name)}</button>) : 'Missing task'}
+                                <ul className="grid gap-0.5 pl-5 text-muted-foreground">
+                                  {items.filter((child) => child.parent_item_id === step.id).map((child) => {
+                                    const sub = taskById.get(child.preset_task_id);
+                                    return <li key={child.id}>{sub ? editTask(sub, <button type="button" className="text-left hover:underline">{capitalized(sub.name)}</button>) : 'Missing task'}</li>;
+                                  })}
+                                </ul>
+                              </li>
+                            );
+                          })}
+                        </ol>
+                      </details>
                     )}
-                    menu={archiveItem(group.id, 'group')}
-                  />
+                  </li>
                 );
               })}
             </ul>
@@ -125,8 +161,8 @@ export default async function PresetsPage() {
         </Section>
 
         <Section
-          title="Task presets"
-          count={presetTasks.filter((task) => !task.archived_at).length}
+          title="Single task presets"
+          count={singles.filter((task) => !task.archived_at).length}
           actions={(
             <FormDialog wide trigger={<Button variant="outline" size="sm"><Plus />New task preset</Button>} title="New task preset"
               description="One standard task, with the questions to ask and the documents it needs."
@@ -135,31 +171,28 @@ export default async function PresetsPage() {
             </FormDialog>
           )}
         >
-          {presetTasks.length ? (
+          {singles.length ? (
             <ul className="divide-y">
-              {archivedLast(presetTasks).map((task) => (
-                <PresetRow
-                  key={task.id}
-                  name={task.name}
-                  archived={!!task.archived_at}
-                  details={[
-                    categories[task.category],
-                    task.is_required ? 'Required' : 'Optional',
-                    task.requires_proposal ? 'Needs accepted proposal' : '',
-                    questions(task.intake_fields) ? count(questions(task.intake_fields), 'question') : '',
-                    questions(task.document_requirements) ? count(questions(task.document_requirements), 'document') : '',
-                  ]}
-                  edit={(trigger) => (
-                    <FormDialog wide trigger={trigger} title="Edit task preset" action={savePresetTaskAction} label="Save changes">
-                      <TaskFields task={task} />
-                    </FormDialog>
-                  )}
-                  menu={archiveItem(task.id, 'task')}
-                />
+              {archivedLast(singles).map((task) => (
+                <li key={task.id}>
+                  <PresetRow
+                    name={task.name}
+                    archived={!!task.archived_at}
+                    details={[
+                      categories[task.category],
+                      task.is_required ? 'Required' : 'Optional',
+                      task.requires_proposal ? 'Needs accepted proposal' : '',
+                      questions(task.intake_fields) ? count(questions(task.intake_fields), 'question') : '',
+                      questions(task.document_requirements) ? count(questions(task.document_requirements), 'document') : '',
+                    ]}
+                    edit={(trigger) => editTask(task, trigger)}
+                    menu={archiveItem(task.id, 'task')}
+                  />
+                </li>
               ))}
             </ul>
           ) : (
-            <p className="p-4 text-sm text-muted-foreground">No task presets yet.</p>
+            <p className="p-4 text-sm text-muted-foreground">None yet. Tasks that belong to a group are listed under that group.</p>
           )}
         </Section>
       </div>

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildReminderPreviews, calculateReminder, officeClock, projectLink, type ReminderDeadline } from "../supabase/functions/_shared/reminders";
+import { buildReminderPreviews, calculateReminder, officeClock, projectLink, sendToTester, type ReminderDeadline } from "../supabase/functions/_shared/reminders";
 import { classifyProviderResponse, retryAfterDate, sendReminderEmail } from "../supabase/functions/_shared/email";
 import { authorized, createReminderHandler } from "../supabase/functions/dispatch-reminders/index";
 
@@ -47,26 +47,39 @@ describe("office calendar and occurrence identity", () => {
   });
 });
 describe("immutable email previews", () => {
-  it("redirects all eligible staff once and preserves IDs; excludes inactive/invalid", () => {
+  it("one email per eligible staff address; excludes inactive/invalid", () => {
     const previews = buildReminderPreviews(input);
-    expect(previews).toHaveLength(1);
-    expect(previews[0].recipient_email).toBe("revisa@rpi.edu");
-    expect(previews[0].recipient_staff_ids).toEqual(["staff-1", "staff-2"]);
+    expect(previews.map((p) => p.recipient_email)).toEqual(["a@example.com", "b@example.com"]);
+    expect(previews[0].recipient_staff_ids).toEqual(["staff-1"]);
+    expect(previews[0].payload.to).toBe("a@example.com");
     expect(typeof previews[0].payload.to).toBe("string");
     expect(previews[0].payload.html).toContain("&lt;script&gt;");
     expect(previews[0].payload.html).not.toContain("<script>");
     expect(previews[0].payload.text).toContain('Signed <permit> & "approval"');
     expect(Object.keys(previews[0].payload).sort()).toEqual(["from", "html", "subject", "text", "to"]);
+    expect(previews[0].payload.text).toContain("click Mark done on this deadline");
   });
-  it("live mode groups normalized duplicate addresses, keeps separate staff emails", () => {
-    const previews = buildReminderPreviews({ ...input, mode: "live", staff: [...input.staff, { id: "staff-3", email: " A@EXAMPLE.COM ", is_active: true }], recipients: [...input.recipients, { deadline_id: deadline.id, staff_id: "staff-3" }] });
+  it("says plainly when it's due or how overdue it is", () => {
+    const overdue = buildReminderPreviews({ ...input, deadlines: [{ ...deadline, due_date: "2026-01-01" }], now: new Date("2026-01-03T15:00:00Z") });
+    expect(overdue[0].payload.subject).toContain("overdue by 2 days");
+    expect(overdue[0].payload.text).toContain("(Thursday, January 1, 2026)");
+  });
+  it("groups normalized duplicate addresses, keeps separate staff emails", () => {
+    const previews = buildReminderPreviews({ ...input, staff: [...input.staff, { id: "staff-3", email: " A@EXAMPLE.COM ", is_active: true }], recipients: [...input.recipients, { deadline_id: deadline.id, staff_id: "staff-3" }] });
     expect(previews).toHaveLength(2);
     expect(previews.find((p) => p.recipient_email === "a@example.com")?.recipient_staff_ids).toEqual(["staff-1", "staff-3"]);
-    expect(previews[0].payload.text).not.toContain("Demonstration delivery");
+  });
+  it("a tester copy keeps the email and says who it was meant for", () => {
+    const original = buildReminderPreviews(input)[0].payload;
+    const copy = sendToTester(original, "tester@example.com");
+    expect(copy.to).toBe("tester@example.com");
+    expect(copy.subject).toBe(original.subject);
+    expect(copy.text).toBe(`Test copy. After switchover this goes to a@example.com.\n${original.text}`);
+    expect(copy.html.startsWith("<p>Test copy. After switchover this goes to a@example.com.</p>")).toBe(true);
   });
   it("rejects unsafe app URLs and sender injection, omits unavailable links", () => {
     expect(projectLink(undefined, "p")).toBeNull();
-    expect(projectLink("https://example.com/app/", "a/b")).toBe("https://example.com/app/projects/a%2Fb");
+    expect(projectLink("https://example.com/app/", "a/b")).toBe("https://example.com/app/projects/a%2Fb?tab=deadlines");
     for (const url of ["javascript:alert(1)", "http://example.com", "https://user:pass@example.com", "https://example.com?x=1"]) expect(() => projectLink(url, "p")).toThrow();
     expect(() => buildReminderPreviews({ ...input, from: "x\r\nBcc: bad@example.com" })).toThrow();
     expect(buildReminderPreviews({ ...input, staff: [] })).toEqual([]);
@@ -112,7 +125,7 @@ describe("provider classification, quotas and immutable retries", () => {
   });
 });
 describe("HTTP service authorization and IO boundaries", () => {
-  const config: Record<string, string> = { REMINDER_CRON_SECRET: secret, SUPABASE_URL: "https://db.example", SUPABASE_SERVICE_ROLE_KEY: "service-only", REMINDER_FROM: "office@example.com", RESEND_API_KEY: "fake-never-real", REMINDER_DELIVERY_ENABLED: "true" };
+  const config: Record<string, string> = { REMINDER_CRON_SECRET: secret, SUPABASE_URL: "https://db.example", SUPABASE_SERVICE_ROLE_KEY: "service-only", REMINDER_FROM: "office@example.com", RESEND_API_KEY: "fake-never-real" };
   function mockService(options: { changed?: boolean; quota?: boolean; existingQuota?: boolean } = {}) {
     const preview = buildReminderPreviews(input)[0];
     const deliveries = [1, 2].map((n) => ({ ...preview, id: `delivery-${n}`, lease_token: `lease-${n}`, idempotency_key: `immutable-${n}`, first_attempt_at: now.toISOString() }));
@@ -144,28 +157,28 @@ describe("HTTP service authorization and IO boundaries", () => {
     expect((await handler(new Request("https://edge.example", { method: "POST" }))).status).toBe(401);
     expect(fetcher).not.toHaveBeenCalled();
   });
-  it("defaults preview with no enqueue, claim, result or provider request", async () => {
+  it("without a Resend key only lists what it would send: no enqueue, claim, result or provider request", async () => {
     const { fetcher } = mockService();
-    const response = await createReminderHandler((key) => config[key], fetcher, () => now)(request());
-    const body = await response.json() as { mode: string; sends_enabled: boolean; previews: unknown[] };
-    expect(response.status).toBe(200); expect(body.mode).toBe("preview"); expect(body.sends_enabled).toBe(false);
-    expect(body.previews).toHaveLength(1);
+    const response = await createReminderHandler((key) => key === "RESEND_API_KEY" ? undefined : config[key], fetcher, () => now)(request());
+    const body = await response.json() as { sends_enabled: boolean; previews: unknown[] };
+    expect(response.status).toBe(200); expect(body.sends_enabled).toBe(false);
+    expect(body.previews).toHaveLength(2);
     expect(fetcher.mock.calls.every(([url, init]) => !String(url).includes("/rpc/") && !String(url).includes("resend.com") && init?.method === "GET")).toBe(true);
   });
-  it("requires explicit sending enablement and credentials", async () => {
+  it("refuses a tester address that isn't an email", async () => {
     const fetcher = vi.fn<typeof fetch>();
-    const response = await createReminderHandler((key) => key === "REMINDER_MODE" ? "demo" : key === "REMINDER_DELIVERY_ENABLED" ? undefined : config[key], fetcher)(request());
+    const response = await createReminderHandler((key) => key === "REMINDER_SEND_ALL_TO" ? "not-an-address" : config[key], fetcher)(request());
     expect(response.status).toBe(503); expect(fetcher).not.toHaveBeenCalled();
   });
   it("rechecks revision after claim and never sends a changed deadline", async () => {
     const { fetcher, records } = mockService({ changed: true });
-    await createReminderHandler((key) => key === "REMINDER_MODE" ? "demo" : config[key], fetcher, () => now)(request());
+    await createReminderHandler((key) => config[key], fetcher, () => now)(request());
     expect(fetcher.mock.calls.some(([url]) => String(url).includes("resend.com"))).toBe(false);
     expect(records.map((r) => r.p_result)).toEqual(["permanent", "permanent"]);
   });
   it("stops batch on quota, records remaining work without provider sends", async () => {
     const { fetcher, records } = mockService({ quota: true });
-    const response = await createReminderHandler((key) => key === "REMINDER_MODE" ? "demo" : config[key], fetcher, () => now)(request());
+    const response = await createReminderHandler((key) => config[key], fetcher, () => now)(request());
     expect(response.status).toBe(200);
     expect(fetcher.mock.calls.filter(([url]) => String(url).includes("resend.com"))).toHaveLength(1);
     expect(records.map((r) => r.p_result)).toEqual(["quota", "quota"]);
@@ -173,24 +186,33 @@ describe("HTTP service authorization and IO boundaries", () => {
   });
   it("honors persisted quota ledger across invocations", async () => {
     const { fetcher, records } = mockService({ existingQuota: true });
-    await createReminderHandler((key) => key === "REMINDER_MODE" ? "demo" : config[key], fetcher, () => now)(request());
+    await createReminderHandler((key) => config[key], fetcher, () => now)(request());
     expect(fetcher.mock.calls.filter(([url]) => String(url).includes("resend.com"))).toHaveLength(0);
     expect(records.map((r) => r.p_result)).toEqual(["quota", "quota"]);
   });
-  it("sends only frozen demo payloads with stable keys and records genuine provider success", async () => {
+  it("sends frozen payloads to the picked staff with stable keys and records genuine provider success", async () => {
     const { fetcher, records } = mockService();
-    const response = await createReminderHandler((key) => key === "REMINDER_MODE" ? "demo" : config[key], fetcher, () => now)(request());
+    const response = await createReminderHandler((key) => config[key], fetcher, () => now)(request());
     const body = await response.json() as { sent: number };
     expect(body.sent).toBe(2);
     const calls = fetcher.mock.calls.filter(([url]) => String(url).includes("resend.com"));
     expect(calls).toHaveLength(2);
-    expect(JSON.parse(String(calls[0][1]?.body)).to).toBe("revisa@rpi.edu");
+    expect(JSON.parse(String(calls[0][1]?.body)).to).toBe("a@example.com");
     expect((calls[0][1]?.headers as Record<string, string>)["Idempotency-Key"]).toBe("immutable-1");
     expect(records[0]).toMatchObject({ p_result: "sent", p_provider_id: "provider-1", p_lease_token: "lease-1" });
   });
+  it("with REMINDER_SEND_ALL_TO set, every email goes to the tester instead", async () => {
+    const { fetcher, records } = mockService();
+    const response = await createReminderHandler((key) => key === "REMINDER_SEND_ALL_TO" ? " Tester@Example.com " : config[key], fetcher, () => now)(request());
+    expect(await response.json()).toMatchObject({ to_tester: true, sent: 2 });
+    const bodies = fetcher.mock.calls.filter(([url]) => String(url).includes("resend.com")).map(([, init]) => JSON.parse(String(init?.body)));
+    expect(bodies.map((b) => b.to)).toEqual(["tester@example.com", "tester@example.com"]);
+    expect(bodies[0].text).toContain("After switchover this goes to a@example.com.");
+    expect(records.map((r) => r.p_result)).toEqual(["sent", "sent"]);
+  });
   it("does not claim pending work before local 9AM", async () => {
     const { fetcher } = mockService();
-    const response = await createReminderHandler((key) => key === "REMINDER_MODE" ? "demo" : config[key], fetcher, () => new Date("2026-11-18T13:00:00Z"))(request());
+    const response = await createReminderHandler((key) => config[key], fetcher, () => new Date("2026-11-18T13:00:00Z"))(request());
     expect(response.status).toBe(200); expect(fetcher).not.toHaveBeenCalled();
   });
 });
