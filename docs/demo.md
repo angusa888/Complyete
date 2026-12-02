@@ -12,7 +12,7 @@ Use a local or controlled Cloudflare Worker deployment connected to the intended
 
 - Search the imported client directory; add or edit client contact details as appropriate for the real workflow.
 - Archive and restore a client to demonstrate that linked projects and calls remain available.
-- Record a call and add separate timestamped follow-ups. Deleting a call or follow-up requires confirmation and leaves its history visible as a tombstone.
+- Record a call and add timestamped notes to it later. Deleting a call or note requires confirmation and leaves its history visible as a tombstone.
 - Open a client’s existing property project or create a separate project for another address. Assign multiple active staff members where needed.
 
 ## Presets, tasks, and project completion
@@ -28,12 +28,12 @@ Upload an allowed file under Proposal, Transmittal, Filings, Permits, Compliance
 
 ## Reminder preview and email demonstration
 
-1. Add a permit or final sign-off deadline to a project, attach the required document requirement, select active ESE staff recipients, and set notice offsets.
-2. Preview reminder emails in the application. Preview mode does not enqueue or send, even if a project matches an advance notice or overdue date.
-3. For an actual inbox demonstration after a verified sender domain and Resend account exist, configure the Edge Function in `demo` mode and explicitly enable delivery. Demo mode redirects sends to `revisa@rpi.edu`, even if multiple selected staff would otherwise receive the same notice.
-4. Keep Supabase Cron disabled during preview. Only enable its five-minute schedule after verifying the bearer secret, sender, redirect destination and send log. Do not set `live` for the demo.
+1. Add a permit or final sign-off deadline to a project, pick the ESE staff to remind, and set the notice days.
+2. Click Preview email on the deadline. It shows the email each person would get today. Nothing is queued or sent.
+3. For an inbox demonstration, set the `REMINDER_MODE` repository variable to `demo` and run the Deploy workflow. Demo mode sends every reminder to `revisa@rpi.edu` instead of staff. The hourly job sends from 9 AM New York time.
+4. Click Mark done on the deadline. Its reminders stop. Undo, or Reopen from the deadline's menu, starts them again.
 
-The current deadline defaults are 30, 14, and 3 days before due date, then daily at 9 a.m. America/New_York. A deadline’s own verified paperwork stops that deadline’s reminders. See [reminder setup](setup.md#reminder-provider-configuration).
+The current deadline defaults are 30, 14, and 3 days before due date, then daily at 9 a.m. America/New_York once overdue. See [reminder setup](setup.md#reminder-emails).
 
 ## Reset and data handling
 

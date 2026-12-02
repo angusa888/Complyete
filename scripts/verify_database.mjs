@@ -35,7 +35,7 @@ await db.exec(`
  grant select on public.clients to anon;
  create policy "anyone can read clients for now" on public.clients for select to anon using(true);
 `);
-for (const filename of ['001_schema.sql','002_security.sql','003_workflows.sql','004_reminders.sql','005_reminder_reopen_revision.sql','006_project_stages.sql','007_call_regarding.sql','008_staff_access.sql','009_deadline_mark_done.sql']) {
+for (const filename of ['001_schema.sql','002_security.sql','003_workflows.sql','004_reminders.sql','005_reminder_reopen_revision.sql','006_project_stages.sql','007_call_regarding.sql','008_staff_access.sql','009_deadline_mark_done.sql','010_reminder_schedule.sql']) {
   const sql = (await readFile(resolve(root, 'supabase/migrations', filename), 'utf8')).replace(/create extension if not exists pgcrypto;/i, '-- PGlite uses the built-in gen_random_uuid().');
   try { await db.exec(sql); console.log(`APPLIED ${filename}`); }
   catch (error) { console.error(`FAILED ${filename}: ${error.message}`); throw error; }

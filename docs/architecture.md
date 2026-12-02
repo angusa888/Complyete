@@ -20,14 +20,14 @@ flowchart LR
 - **Supabase PostgreSQL:** owns record integrity, archival, audit history, completion gates, immutable preset snapshots and document versions, deadline state, and reminder delivery deduplication. RLS is enabled across application tables. Active staff manage operational records; staff provisioning and service operations remain privileged.
 - **Supabase Storage:** keeps project documents private. Uploads use generated immutable version paths; download requests are authorized and use short-lived signed URLs. Replacing a file creates another version rather than overwriting the stored object.
 - **Cloudflare Workers:** required host for the staff web application, built with Vinext/Vite from `wrangler.jsonc` and `vite.config.ts`. The Cloudflare deploy step is separate from Supabase migrations and reminder scheduling.
-- **Supabase Cron and Edge Function:** Cron invokes the POST-only reminder handler every five minutes. Preview is the default. Sending requires a server-held bearer secret, service-role key, Resend API key and explicit delivery enablement.
+- **Supabase Cron and Edge Function:** an hourly pg_cron job (migration 010) calls the POST-only reminder handler through pg_net. Preview is the default. Sending requires the bearer secret the deploy rotates into the function and Vault, the service-role key, a Resend API key and explicit delivery enablement.
 - **Resend:** sends immutable, idempotent requests. Demo mode redirects all recipients to `revisa@rpi.edu`; live mode is opt-in and limited to active ESE staff selected for a deadline.
 - **Tracker import:** runs offline from an administrator workstation. A service-role key is used only in that process. Source row identity and workbook checksum support retry without collapsing repeated project numbers or addresses.
 
 ## Data invariants
 
 - Existing client IDs remain `bigint`; new domain IDs are UUIDs. Store calendar deadlines as dates and audit events as UTC timestamps.
-- Archive clients and operational records to preserve links and history. Call follow-ups append; deletion leaves a tombstone with actor/time. Audit records are not user-editable.
+- Archive clients and operational records to preserve links and history. Call notes append; deletion leaves a tombstone with actor/time. Audit records are not user-editable.
 - A client can have many projects; project and task staff assignment use join tables. Preset application copies a definition snapshot, tasks, and requirements so later preset edits affect future applications only.
 - Imported historical completion is retained as an unverified claim. Current completion requires all required intake answers, tasks, verified signed-document requirements, and live project deadlines.
 - Documents are immutable versions in private storage. Verification points to one available version in the same project. Archiving/replacing evidence invalidates affected verification and can reopen completion/deadline state.

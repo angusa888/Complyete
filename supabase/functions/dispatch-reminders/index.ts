@@ -78,7 +78,8 @@ export function createReminderHandler(env: Env, fetcher: typeof fetch = fetch, c
         if (++enqueued >= 25) break;
       }
       // Five sequential sends cap provider timeout exposure at 40 seconds per invocation.
-      const claimed = await rpc<Delivery[]>("claim_reminder_deliveries", { p_limit: 5, p_now: now.toISOString() });
+      // The database's own clock, the one that stamped the requests just queued, so they can go out in this same run.
+      const claimed = await rpc<Delivery[]>("claim_reminder_deliveries", { p_limit: 5 });
       let sent = 0, deferred = 0;
       const lastQuota = await rest<Array<{ metadata: Record<string, string | number | boolean> }>>("reminder_attempts?select=metadata&result=eq.quota&order=attempted_at.desc&limit=1");
       const quotaMetadata = lastQuota[0]?.metadata;

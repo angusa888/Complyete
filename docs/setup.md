@@ -114,23 +114,33 @@ Cloudflare is the required web host. The Worker build uses Vinext; a conventiona
 
 This repository does not contain Cloudflare account access or deployment secrets. Do not mark deployment complete until the deployed Worker is reachable, authentication succeeds, and private project/document access is verified with an active staff account.
 
-## Reminder provider configuration
+## Reminder emails
 
-Reminder processing uses a Supabase Edge Function and Supabase Cron, independently of where the web app runs. Its handler defaults to `preview`; preview never enqueues, claims, or sends. Demo mode redirects notices to `revisa@rpi.edu`. Live mode sends only to configured active staff recipients. Either sending mode also requires explicit delivery enablement.
+Reminders run on their own schedule, separate from the web app. Migration `010_reminder_schedule.sql` adds an hourly pg_cron job that calls the `dispatch-reminders` Edge Function through pg_net. The function does nothing before 9 AM New York time. After that it queues the day's reminders and sends up to five per run, and later runs retry anything that failed.
 
-After the Resend account and verified sender domain exist, configure these Edge Function secrets in Supabase (values are intentionally placeholders here):
+The Deploy workflow sets up the rest, so nothing is configured by hand in the dashboard. On every deploy it:
 
-```text
-SUPABASE_URL=<Supabase project URL>
-SUPABASE_SERVICE_ROLE_KEY=<server-only service-role key>
-REMINDER_CRON_SECRET=<long random bearer secret>
-REMINDER_MODE=preview
-REMINDER_DELIVERY_ENABLED=false
-RESEND_API_KEY=<Resend API key>
-REMINDER_FROM=<verified sender name and email>
-APP_URL=https://admin.ese-llc.com
+- deploys `dispatch-reminders` alongside `invite-staff`;
+- makes a new random bearer secret, gives it to the function as `REMINDER_CRON_SECRET`, and gives it to the job with `configure_reminder_job()`, which keeps it in Vault (never in the repo);
+- sets `REMINDER_MODE`, `REMINDER_DELIVERY_ENABLED`, `RESEND_API_KEY`, `REMINDER_FROM` and `APP_URL` as function secrets. Supabase provides `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` itself.
+
+`REMINDER_MODE` comes from the GitHub repository variable of the same name:
+
+| Value | What happens |
+| --- | --- |
+| not set, or `preview` | Nothing is queued or sent. |
+| `demo` | Every reminder goes to `revisa@rpi.edu` instead of staff. |
+| `live` | Each reminder goes to the staff picked on that deadline. |
+
+Change it with `gh variable set REMINDER_MODE --body live`, then run the Deploy workflow again.
+
+Reminders go out 30, 14 and 3 days before a deadline (editable on each deadline) and every day at 9 AM once it's overdue. Marking the deadline done stops them, and reopening it starts them again. See [reminder and database contracts](schema-contract.md#service-only-reminder-rpcs).
+
+To try it locally, copy `supabase/functions/.env.example` to `supabase/functions/.env`, then:
+
+```sh
+npx supabase functions serve --env-file supabase/functions/.env
+npx supabase db query "select public.configure_reminder_job('http://kong:8000/functions/v1', '<the same REMINDER_CRON_SECRET>')"
 ```
 
-Deploy the `dispatch-reminders` Edge Function using the project’s Supabase CLI, then configure a disabled-by-default five-minute Cron invocation that sends the `REMINDER_CRON_SECRET` as a Bearer authorization value. Keep the secret in Supabase Vault/Cron secret storage; do not hard-code it in SQL, a checked-in script, or the Worker. Validate preview first. For the requested demonstration, set `REMINDER_MODE=demo` and `REMINDER_DELIVERY_ENABLED=true` only after confirming the sender, recipient redirect, and Resend account; demo sends to `revisa@rpi.edu`. Change to `live` only after staff recipients are reviewed and an administrator intentionally approves real delivery. Leave Cron disabled until that review is complete.
-
-Notice defaults are 30, 14, and 3 days before each deadline and daily at 9 a.m. America/New_York after it is overdue. Each deadline stops separately when its own required signed document is verified. See [reminder and database contracts](schema-contract.md#service-only-reminder-rpcs).
+The local job then runs on the hour. To run it right away: `curl -X POST -H "Authorization: Bearer <secret>" http://127.0.0.1:54321/functions/v1/dispatch-reminders`. In `preview` mode the response lists the emails it would send.
