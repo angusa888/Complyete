@@ -1,5 +1,6 @@
 import { Plus } from 'lucide-react';
 import { reopenDeadlineAction, saveDeadlineAction } from '@/app/actions/deadlines';
+import { DeadlineDoneButton } from '@/components/deadline-done';
 import { DeadlineFields, deadlineKinds } from '@/components/deadline-fields';
 import { FormDialog } from '@/components/form-dialog';
 import { MoreMenu } from '@/components/more-menu';
@@ -30,7 +31,7 @@ export function DeadlinesTab({ projectId, deadlines, recipients, deliveries, sta
         <FormDialog
           trigger={<Button variant="outline" size="sm"><Plus />Add deadline</Button>}
           title="New deadline"
-          description="Each deadline gets a signed-paperwork item. It’s done once that’s verified."
+          description="Complyete emails the people you pick before it’s due, and every day once it’s overdue, until someone marks it done."
           action={saveDeadlineAction}
           label="Add deadline"
         >
@@ -54,7 +55,8 @@ export function DeadlinesTab({ projectId, deadlines, recipients, deliveries, sta
                       deadlineKinds.find((kind) => kind.value === deadline.kind)?.label,
                       `Reminders ${deadline.notice_offsets.join(', ')} days before`,
                       chosen.map((id) => names.get(id)).filter(Boolean).join(', ') || 'No one to remind',
-                    ].join(' · ')}
+                      deadline.satisfied_at && `Marked done ${formatDate(deadline.satisfied_at)}${deadline.satisfied_by ? ` by ${names.get(deadline.satisfied_by) ?? 'staff'}` : ''}`,
+                    ].filter(Boolean).join(' · ')}
                   </div>
                   {sent.length > 0 && (
                     <details className="mt-1">
@@ -67,20 +69,23 @@ export function DeadlinesTab({ projectId, deadlines, recipients, deliveries, sta
                     </details>
                   )}
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1">
                   {deadline.satisfied_at ? (
                     <Badge variant="secondary">Done</Badge>
                   ) : (
-                    <Badge variant={overdue ? 'destructive' : 'outline'}>{overdue ? 'Overdue' : 'Due'} {formatDay(deadline.due_date)}</Badge>
+                    <>
+                      <Badge variant={overdue ? 'destructive' : 'outline'}>{overdue ? 'Overdue' : 'Due'} {formatDay(deadline.due_date)}</Badge>
+                      <DeadlineDoneButton id={deadline.id} />
+                      <ReminderPreview deadlineId={deadline.id} />
+                    </>
                   )}
-                  <ReminderPreview deadlineId={deadline.id} />
                   <FormDialog trigger={<Button variant="ghost" size="sm">Edit</Button>} title="Edit deadline" action={saveDeadlineAction}>
                     <input type="hidden" name="id" value={deadline.id} />
                     <input type="hidden" name="project_id" value={projectId} />
                     <DeadlineFields deadline={deadline} recipients={emailable} chosen={chosen} />
                   </FormDialog>
                   {deadline.satisfied_at && (
-                    <MoreMenu items={[{ label: 'Reopen deadline', action: reopenDeadlineAction, fields: { id: deadline.id }, confirm: 'Reminders start again. The verified paperwork stays on record.' }]} />
+                    <MoreMenu items={[{ label: 'Reopen deadline', action: reopenDeadlineAction, fields: { id: deadline.id }, confirm: 'Its reminder emails start again.' }]} />
                   )}
                 </div>
               </li>

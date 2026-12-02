@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({ getActiveStaff: vi.fn(), revalidatePath: vi.fn
 vi.mock("@/lib/supabase/auth", () => ({ getActiveStaff: mocks.getActiveStaff }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 
-import { previewRemindersAction, saveDeadlineAction } from "@/app/actions/deadlines";
+import { markDeadlineDoneAction, previewRemindersAction, saveDeadlineAction } from "@/app/actions/deadlines";
 
 type QueryResult = { data: unknown; error: null };
 type QueryBuilder = {
@@ -102,5 +102,35 @@ describe("deadline actions", () => {
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+
+  it("marks an open deadline done with one call, no paperwork needed", async () => {
+    const deadlineId = "11111111-1111-4111-8111-111111111111";
+    const projectId = "22222222-2222-4222-8222-222222222222";
+    const from = vi.fn(() => queryBuilder({ data: { id: deadlineId, project_id: projectId, label: "Order of Conditions", satisfied_at: null, archived_at: null }, error: null }));
+    const rpc = vi.fn(async () => ({ data: null, error: null }));
+    mocks.getActiveStaff.mockResolvedValue({ supabase: { from, rpc }, staff: { id: "staff-id" } });
+    const form = new FormData();
+    form.set("id", deadlineId);
+
+    const result = await markDeadlineDoneAction({}, form);
+
+    expect(result.success).toContain("reminders have stopped");
+    expect(rpc).toHaveBeenCalledWith("satisfy_deadline", { p_deadline_id: deadlineId });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(`/projects/${projectId}`);
+  });
+
+  it("does not mark a deadline done twice", async () => {
+    const deadlineId = "11111111-1111-4111-8111-111111111111";
+    const from = vi.fn(() => queryBuilder({ data: { id: deadlineId, project_id: "p", label: "Permit", satisfied_at: "2026-12-01T14:00:00Z", archived_at: null }, error: null }));
+    const rpc = vi.fn();
+    mocks.getActiveStaff.mockResolvedValue({ supabase: { from, rpc }, staff: { id: "staff-id" } });
+    const form = new FormData();
+    form.set("id", deadlineId);
+
+    const result = await markDeadlineDoneAction({}, form);
+
+    expect(result.error).toContain("already marked done");
+    expect(rpc).not.toHaveBeenCalled();
   });
 });

@@ -66,7 +66,7 @@ export function DocumentsTab({ projectId, documents, versions, requirements, can
         )}
       </Section>
 
-      <Section title="Signed paperwork" count={requirements.filter((item) => !item.verified_at).length}>
+      <Section title="Signed paperwork" count={requirements.filter((item) => item.is_required && !item.verified_at).length}>
         {requirements.length ? (
           <ul className="divide-y">
             {requirements.map((item) => (
@@ -74,7 +74,7 @@ export function DocumentsTab({ projectId, documents, versions, requirements, can
                 <div className="min-w-0 grow basis-60">
                   <div className="font-medium">{item.label}</div>
                   <div className="text-xs text-muted-foreground">
-                    {item.verified_at ? `Verified ${formatDate(item.verified_at)} · ${fileName(item.verified_version_id) ?? 'file'}` : 'Needs a signed copy'}
+                    {item.verified_at ? `Verified ${formatDate(item.verified_at)} · ${fileName(item.verified_version_id) ?? 'file'}` : item.is_required ? 'Needs a signed copy' : 'Optional'}
                   </div>
                 </div>
                 {item.verified_at ? (
@@ -95,7 +95,7 @@ export function DocumentsTab({ projectId, documents, versions, requirements, can
             ))}
           </ul>
         ) : (
-          <p className="p-4 text-sm text-muted-foreground">Nothing needs a signed copy yet. Deadlines add these automatically.</p>
+          <p className="p-4 text-sm text-muted-foreground">Nothing needs a signed copy yet. Presets with paperwork add these.</p>
         )}
       </Section>
     </div>

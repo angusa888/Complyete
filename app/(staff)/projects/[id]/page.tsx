@@ -49,7 +49,7 @@ export default async function ProjectPage({ params, searchParams }: {
       label: 'Complete project',
       action: completeProjectAction,
       fields: { id },
-      confirm: 'This checks that required intake, tasks, signed documents and deadline paperwork are done first.',
+      confirm: 'This checks that required intake, tasks, signed documents and deadlines are done first.',
     }]),
     project.archived_at
       ? { label: 'Restore project', action: restoreProjectAction, fields: { id } }

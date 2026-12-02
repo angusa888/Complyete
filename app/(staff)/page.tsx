@@ -4,6 +4,7 @@ import { getWorkspaceData } from '@/lib/features/workspace';
 import { createCallAction } from '@/app/actions/records';
 import { CallFields } from '@/components/call-fields';
 import { CallItem } from '@/components/call-item';
+import { DeadlineDoneButton } from '@/components/deadline-done';
 import { FormDialog } from '@/components/form-dialog';
 import { PageHeader } from '@/components/page-header';
 import { Section } from '@/components/section';
@@ -71,6 +72,7 @@ export default async function Home() {
                     <Badge variant={deadline.due_date < today ? 'destructive' : 'outline'}>
                       {deadline.due_date < today ? 'Overdue' : 'Due'} {formatDay(deadline.due_date)}
                     </Badge>
+                    <DeadlineDoneButton id={deadline.id} />
                   </li>
                 ))}
               </ul>

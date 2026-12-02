@@ -35,7 +35,7 @@ await db.exec(`
  grant select on public.clients to anon;
  create policy "anyone can read clients for now" on public.clients for select to anon using(true);
 `);
-for (const filename of ['001_schema.sql','002_security.sql','003_workflows.sql','004_reminders.sql','005_reminder_reopen_revision.sql','006_project_stages.sql','007_call_regarding.sql','008_staff_access.sql']) {
+for (const filename of ['001_schema.sql','002_security.sql','003_workflows.sql','004_reminders.sql','005_reminder_reopen_revision.sql','006_project_stages.sql','007_call_regarding.sql','008_staff_access.sql','009_deadline_mark_done.sql']) {
   const sql = (await readFile(resolve(root, 'supabase/migrations', filename), 'utf8')).replace(/create extension if not exists pgcrypto;/i, '-- PGlite uses the built-in gen_random_uuid().');
   try { await db.exec(sql); console.log(`APPLIED ${filename}`); }
   catch (error) { console.error(`FAILED ${filename}: ${error.message}`); throw error; }
@@ -103,7 +103,15 @@ await role('authenticated', user, async () => {
  requirement = await one('select id from document_requirements where project_id=$1',[project.id]);
  deadline = await one('insert into deadlines(project_id,kind,label,due_date) values($1,$2,$3,$4) returning id,revision',[project.id,'permit','Permit validation','2026-12-18']);
  await q('insert into document_requirements(project_id,deadline_id,label) values($1,$2,$3)',[project.id,deadline.id,'Signed permit']);
- await denied('select satisfy_deadline($1)',[deadline.id],/paperwork/);
+ await check('a deadline can be marked done without paperwork, and reopened', async () => {
+  await q('select satisfy_deadline($1)',[deadline.id]);
+  const done = await one('select satisfied_at,satisfied_by from deadlines where id=$1',[deadline.id]);
+  assert.ok(done.satisfied_at); assert.equal(done.satisfied_by,staff.id);
+  await q("update deadlines set label='Permit validation (edited)' where id=$1",[deadline.id]);
+  assert.deepEqual(await one('select satisfied_at,satisfied_by from deadlines where id=$1',[deadline.id]),done);
+  await q('update deadlines set satisfied_at=null where id=$1',[deadline.id]);
+  assert.equal((await one('select satisfied_by from deadlines where id=$1',[deadline.id])).satisfied_by,null);
+ });
  await q('insert into deadline_recipients(deadline_id,staff_id) values($1,$2)',[deadline.id,staff.id]);
  async function prepareUpload(pid) {
   const doc = await one('insert into documents(project_id,title,category) values($1,$2,$3) returning id',[pid,'Signed validation PDF','Proposal']);

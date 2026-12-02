@@ -57,6 +57,12 @@ describe("immutable email previews", () => {
     expect(previews[0].payload.html).not.toContain("<script>");
     expect(previews[0].payload.text).toContain('Signed <permit> & "approval"');
     expect(Object.keys(previews[0].payload).sort()).toEqual(["from", "html", "subject", "text", "to"]);
+    expect(previews[0].payload.text).toContain("click Mark done on this deadline");
+  });
+  it("says plainly when it's due or how overdue it is", () => {
+    const overdue = buildReminderPreviews({ ...input, deadlines: [{ ...deadline, due_date: "2026-01-01" }], now: new Date("2026-01-03T15:00:00Z") });
+    expect(overdue[0].payload.subject).toContain("overdue by 2 days");
+    expect(overdue[0].payload.text).toContain("(Thursday, January 1, 2026)");
   });
   it("live mode groups normalized duplicate addresses, keeps separate staff emails", () => {
     const previews = buildReminderPreviews({ ...input, mode: "live", staff: [...input.staff, { id: "staff-3", email: " A@EXAMPLE.COM ", is_active: true }], recipients: [...input.recipients, { deadline_id: deadline.id, staff_id: "staff-3" }] });
@@ -66,7 +72,7 @@ describe("immutable email previews", () => {
   });
   it("rejects unsafe app URLs and sender injection, omits unavailable links", () => {
     expect(projectLink(undefined, "p")).toBeNull();
-    expect(projectLink("https://example.com/app/", "a/b")).toBe("https://example.com/app/projects/a%2Fb");
+    expect(projectLink("https://example.com/app/", "a/b")).toBe("https://example.com/app/projects/a%2Fb?tab=deadlines");
     for (const url of ["javascript:alert(1)", "http://example.com", "https://user:pass@example.com", "https://example.com?x=1"]) expect(() => projectLink(url, "p")).toThrow();
     expect(() => buildReminderPreviews({ ...input, from: "x\r\nBcc: bad@example.com" })).toThrow();
     expect(buildReminderPreviews({ ...input, staff: [] })).toEqual([]);
