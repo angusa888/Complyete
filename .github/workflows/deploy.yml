@@ -13,8 +13,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  checks:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmc
+          cache: npm
+      - run: npm ci
+      - name: Checks
+        run: |
+          npm run lint
+          npm run typecheck
+          npm test
+          npm run test:database
+  deploy:
+    needs: checks
+    runs-on: ubuntu-latest
+    environment: production
     steps:
       - uses: actions/checkout@v5
 
